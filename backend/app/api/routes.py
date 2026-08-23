@@ -1,30 +1,209 @@
 from __future__ import annotations
 
+import json
+import subprocess
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app.services.graph_builder import GraphBuilder
-from app.services.predictor import RiskPredictor
 from app.services.project_registry import ProjectRegistry
 from app.services.repository_indexer import RepositoryIndexer
+from app.schemas import (
+    ProjectHistoryResponse,
+    ProjectListResponse,
+    ProjectRegistrationRequest,
+    ProjectRegistrationResponse,
+    SyncStartResponse,
+    SyncStatusResponse,
+    AnalysisRequest,
+    AnalysisResponse,
+    GraphResponse,
+    CommitDetailResponse,
+    ComparisonResponse,
+    FeatureResponse,
+    DefectCreateRequest,
+    DefectUpdateRequest,
+    DefectResponse,
+    DefectListResponse,
+    DefectCandidateListResponse,
+    RiskAssessmentResponse,
+    AnalysisProfileRequest,
+    AnalysisProfileResponse,
+    ScannerRunRequest,
+    ScannerRunResponse,
+    ScannerRunListResponse,
+    EvaluationRequest,
+    EvaluationReportResponse,
+)
+from app.services.history_api_service import HistoryApiError
+from app.config import settings
+
+
+def _authorized_repo_path(repo_path: str) -> str:
+    candidate = Path(repo_path).expanduser().resolve()
+    roots = tuple(Path(root).expanduser().resolve() for root in settings.allowed_repository_roots)
+    if not any(candidate == root or root in candidate.parents for root in roots):
+        raise ValueError("Repository path is outside configured allowed roots. Configure CODEORACLE_ALLOWED_REPOSITORY_ROOTS.")
+    return str(candidate)
 
 router = APIRouter()
 
 
-@router.get("/projects")
+@router.post("/projects/{project_id}/commits/{commit_sha}/scanner-runs", response_model=ScannerRunResponse)
+async def run_scanner(project_id: str, commit_sha: str, payload: ScannerRunRequest | None = None) -> dict[str, object]:
+    request = payload or ScannerRunRequest()
+    try:
+        return ProjectRegistry().run_scanner(project_id, commit_sha, request.tool_name, request.configuration, request.profile_name)
+    except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/scanner-runs", response_model=ScannerRunListResponse)
+async def list_scanner_runs(project_id: str, commit_sha: str | None = Query(default=None), limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0)) -> dict[str, object]:
+    try:
+        return {"project_id": project_id, "runs": ProjectRegistry().list_scanner_runs(project_id, commit_sha, limit, offset)}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/commits/{commit_sha}/scanner-runs", response_model=ScannerRunListResponse)
+async def list_commit_scanner_runs(project_id: str, commit_sha: str) -> dict[str, object]:
+    return await list_scanner_runs(project_id, commit_sha)
+
+
+@router.get("/projects/{project_id}/scanner-runs/{run_id}", response_model=ScannerRunResponse)
+async def get_scanner_run(project_id: str, run_id: int) -> dict[str, object]:
+    try:
+        return ProjectRegistry().get_scanner_run(project_id, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/analysis-profiles", response_model=list[AnalysisProfileResponse])
+async def list_analysis_profiles(project_id: str) -> list[dict[str, object]]:
+    try:
+        return ProjectRegistry().list_profiles(project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/analysis-profiles/{profile_name}", response_model=AnalysisProfileResponse)
+async def get_analysis_profile(project_id: str, profile_name: str) -> dict[str, object]:
+    try:
+        registry = ProjectRegistry()
+        registry._project_by_id(project_id)
+        with registry.session_factory() as session:
+            from app.services.profile_service import ProfileService
+            return ProfileService(session).get(project_id, profile_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/analysis-profiles", response_model=AnalysisProfileResponse, status_code=201)
+async def create_analysis_profile(project_id: str, payload: AnalysisProfileRequest) -> dict[str, object]:
+    try:
+        return ProjectRegistry().save_profile(project_id, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.put("/projects/{project_id}/analysis-profiles/{profile_name}", response_model=AnalysisProfileResponse)
+@router.patch("/projects/{project_id}/analysis-profiles/{profile_name}", response_model=AnalysisProfileResponse)
+async def update_analysis_profile(project_id: str, profile_name: str, payload: AnalysisProfileRequest) -> dict[str, object]:
+    try:
+        data = payload.model_dump()
+        data["name"] = profile_name
+        return ProjectRegistry().save_profile(project_id, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/projects/{project_id}/analysis-profiles/{profile_name}", status_code=200)
+async def delete_analysis_profile(project_id: str, profile_name: str) -> None:
+    try:
+        ProjectRegistry().delete_profile(project_id, profile_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/defects", response_model=DefectResponse, status_code=201)
+async def create_defect(project_id: str, payload: DefectCreateRequest) -> dict[str, object]:
+    try:
+        return ProjectRegistry().create_defect(project_id, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/defects", response_model=DefectListResponse)
+async def list_defects(project_id: str) -> dict[str, object]:
+    try:
+        return {"project_id": project_id, "defects": ProjectRegistry().list_defects(project_id)}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/defects/{defect_id}", response_model=DefectResponse)
+async def retrieve_defect(project_id: str, defect_id: int) -> dict[str, object]:
+    try:
+        return ProjectRegistry().retrieve_defect(project_id, defect_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch("/projects/{project_id}/defects/{defect_id}", response_model=DefectResponse)
+async def update_defect(project_id: str, defect_id: int, payload: DefectUpdateRequest) -> dict[str, object]:
+    try:
+        return ProjectRegistry().update_defect(project_id, defect_id, payload.model_dump(exclude_unset=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/defect-candidates", response_model=DefectCandidateListResponse)
+async def generate_defect_candidates(project_id: str, defect_id: int | None = Query(default=None, ge=1)) -> dict[str, object]:
+    try:
+        return ProjectRegistry().generate_defect_candidates(project_id, defect_id)
+    except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/defect-candidates", response_model=DefectCandidateListResponse)
+async def list_defect_candidates(project_id: str, defect_id: int | None = Query(default=None, ge=1)) -> dict[str, object]:
+    try:
+        return {"project_id": project_id, "candidates": ProjectRegistry().list_defect_candidates(project_id, defect_id), "diagnostics": []}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/defects/{defect_id}/candidates", response_model=DefectCandidateListResponse)
+async def list_defect_candidates_for_defect(project_id: str, defect_id: int) -> dict[str, object]:
+    try:
+        return {"project_id": project_id, "candidates": ProjectRegistry().list_defect_candidates(project_id, defect_id), "diagnostics": []}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/defects/{defect_id}/candidates", response_model=DefectCandidateListResponse)
+async def generate_defect_candidates_for_defect(project_id: str, defect_id: int) -> dict[str, object]:
+    try:
+        return ProjectRegistry().generate_defect_candidates(project_id, defect_id)
+    except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects", response_model=ProjectListResponse)
 async def list_projects() -> dict[str, list[dict[str, object]]]:
     registry = ProjectRegistry()
     return {"projects": registry.list_projects()}
 
 
-@router.post("/projects")
-async def save_project(payload: dict[str, str] | None = None) -> dict[str, object]:
+@router.post("/projects", response_model=ProjectRegistrationResponse)
+async def save_project(payload: ProjectRegistrationRequest | None = None) -> dict[str, object]:
     if payload is None:
         raise HTTPException(status_code=400, detail="A project payload is required.")
 
-    repo_path = (payload.get("repo_path") or "").strip()
-    project_name = (payload.get("name") or "").strip()
-    if not repo_path:
-        raise HTTPException(status_code=400, detail="repo_path is required.")
+    repo_path = payload.repo_path.strip()
+    project_name = (payload.name or "").strip()
 
     registry = ProjectRegistry()
     try:
@@ -34,84 +213,181 @@ async def save_project(payload: dict[str, str] | None = None) -> dict[str, objec
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/projects/history")
-async def project_history(repo_path: str = Query(...), max_commits: int = Query(default=200, ge=1, le=500)) -> dict[str, object]:
+@router.get("/projects/history", response_model=ProjectHistoryResponse)
+async def project_history(project_id: str = Query(...), limit: int = Query(default=200, ge=1, le=500), offset: int = Query(default=0, ge=0), file_limit: int = Query(default=200, ge=1, le=500)) -> dict[str, object]:
     registry = ProjectRegistry()
     try:
-        return registry.bootstrap_history(repo_path, max_commits=max_commits)
+        return registry.stored_history(project_id, limit=limit, offset=offset, file_limit=file_limit)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/risk")
-async def get_risk(
-    files_touched: int = 5,
-    churn: int = 25,
-    complexity_delta: float = 12.0,
-    historical_defects: int = 1,
-    author_experience: float = 0.7,
-    external_proximity: float = 0.3,
-    dependency_version_change: float = 0.0,
-    api_contract_modified: float = 0.0,
-    contract_tests_failed: float = 0.0,
-    risk_signal: float = 0.5,
-) -> dict[str, float | str]:
-    predictor = RiskPredictor()
-    features = {
-        "files_touched": files_touched,
-        "churn": churn,
-        "complexity_delta": complexity_delta,
-        "historical_defects": historical_defects,
-        "author_experience": author_experience,
-        "external_proximity": external_proximity,
-        "dependency_version_change": dependency_version_change,
-        "api_contract_modified": api_contract_modified,
-        "contract_tests_failed": contract_tests_failed,
-        "risk_signal": risk_signal,
-    }
-    estimation = predictor.estimate(features)
-    return {
-        "risk_score": estimation["risk_score"],
-        "internal_risk": estimation["internal_risk"],
-        "external_risk": estimation["external_risk"],
-        "summary": estimation["summary"],
-    }
+@router.post("/projects/history/ingest", response_model=ProjectHistoryResponse)
+async def ingest_project_history(project_id: str = Query(...), max_commits: int = Query(default=200, ge=1, le=500)) -> dict[str, object]:
+    registry = ProjectRegistry()
+    try:
+        return registry.bootstrap_history(project_id, max_commits=max_commits)
+    except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/risk")
-async def get_risk_post(payload: dict[str, float | int] | None = None) -> dict[str, float | str]:
-    predictor = RiskPredictor()
-    features = payload or {
-        "files_touched": 6,
-        "churn": 30,
-        "complexity_delta": 15,
-        "historical_defects": 2,
-        "author_experience": 0.7,
-        "external_proximity": 0.4,
-        "dependency_version_change": 0.0,
-        "api_contract_modified": 0.0,
-        "contract_tests_failed": 0.0,
-        "risk_signal": 0.6,
-    }
-    estimation = predictor.estimate(features)
-    return {
-        "risk_score": estimation["risk_score"],
-        "internal_risk": estimation["internal_risk"],
-        "external_risk": estimation["external_risk"],
-        "summary": estimation["summary"],
-    }
+@router.post("/projects/history/sync", response_model=SyncStartResponse)
+async def sync_project_history(project_id: str = Query(...), ref: str = Query(default="HEAD"), batch_size: int = Query(default=50, ge=1, le=1000)) -> dict[str, object]:
+    registry = ProjectRegistry()
+    try:
+        return registry.sync_history(project_id, ref=ref, batch_size=batch_size)
+    except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/history/sync/status", response_model=SyncStatusResponse)
+async def sync_project_status(project_id: str = Query(...), ref: str = Query(default="HEAD")) -> dict[str, object]:
+    registry = ProjectRegistry()
+    try:
+        return registry.sync_status(project_id, ref=ref)
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/commits/{commit_sha}/analysis", response_model=AnalysisResponse)
+async def analyze_commit(project_id: str, commit_sha: str, payload: AnalysisRequest | None = None) -> dict[str, object]:
+    try:
+        return ProjectRegistry().analyze_commit(project_id, commit_sha, payload.configuration if payload else {}, payload.profile_name if payload else None)
+    except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/commits/{commit_sha}/analysis", response_model=AnalysisResponse)
+async def retrieve_commit_analysis(project_id: str, commit_sha: str, configuration: str | None = Query(default=None),
+                                    profile_name: str | None = Query(default=None), file_limit: int = Query(default=200, ge=1, le=5000), file_offset: int = Query(default=0, ge=0)) -> dict[str, object]:
+    try:
+        return ProjectRegistry().analysis_status(project_id, commit_sha, json.loads(configuration) if configuration else {}, profile_name, file_limit, file_offset)
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/commits/{commit_sha}/features", response_model=FeatureResponse)
+async def calculate_commit_features(project_id: str, commit_sha: str, profile_name: str | None = Query(default=None)) -> dict[str, object]:
+    try:
+        return ProjectRegistry().calculate_features(project_id, commit_sha, profile_name)
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/commits/{commit_sha}/features", response_model=FeatureResponse)
+async def retrieve_commit_features(project_id: str, commit_sha: str, profile_name: str | None = Query(default=None)) -> dict[str, object]:
+    try:
+        return ProjectRegistry().feature_status(project_id, commit_sha, profile_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/commits/{commit_sha}/risk", response_model=RiskAssessmentResponse)
+async def calculate_commit_risk(project_id: str, commit_sha: str, profile_name: str | None = Query(default=None)) -> dict[str, object]:
+    try:
+        return ProjectRegistry().calculate_risk(project_id, commit_sha, profile_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/commits/{commit_sha}/risk", response_model=RiskAssessmentResponse)
+async def retrieve_commit_risk(project_id: str, commit_sha: str, profile_name: str | None = Query(default=None)) -> dict[str, object]:
+    try:
+        return ProjectRegistry().risk_status(project_id, commit_sha, profile_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/evaluations", response_model=EvaluationReportResponse)
+async def run_evaluation(project_id: str, payload: EvaluationRequest | None = None) -> dict[str, object]:
+    request = payload or EvaluationRequest()
+    try:
+        return ProjectRegistry().run_evaluation(project_id, request.configuration, request.profile_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/evaluations", response_model=EvaluationReportResponse)
+async def retrieve_evaluation(project_id: str, configuration: str | None = Query(default=None),
+                              profile_name: str | None = Query(default=None)) -> dict[str, object]:
+    try:
+        config = json.loads(configuration) if configuration else {}
+        return ProjectRegistry().evaluation_status(project_id, config, profile_name)
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+async def _compare_commits(project_id: str, base_sha: str | None, target_sha: str | None, limit: int, offset: int) -> dict[str, object]:
+    if not base_sha or not target_sha:
+        raise HTTPException(status_code=422, detail={"code": "missing_commit", "message": "base_sha and target_sha are required."})
+    try:
+        return ProjectRegistry().compare_commits(project_id, base_sha, target_sha, limit, offset)
+    except HistoryApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message, "availability": exc.availability}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/commits/compare", response_model=ComparisonResponse)
+async def compare_project_commits(project_id: str, base_sha: str | None = Query(default=None), target_sha: str | None = Query(default=None), from_commit_sha: str | None = Query(default=None), to_commit_sha: str | None = Query(default=None), limit: int = Query(default=200, ge=1, le=500), offset: int = Query(default=0, ge=0)) -> dict[str, object]:
+    return await _compare_commits(project_id, base_sha or from_commit_sha, target_sha or to_commit_sha, limit, offset)
+
+
+@router.get("/projects/{project_id}/compare", response_model=ComparisonResponse)
+async def compare_project_history(project_id: str, base_sha: str | None = Query(default=None), target_sha: str | None = Query(default=None), from_commit_sha: str | None = Query(default=None), to_commit_sha: str | None = Query(default=None), limit: int = Query(default=200, ge=1, le=500), offset: int = Query(default=0, ge=0)) -> dict[str, object]:
+    return await _compare_commits(project_id, base_sha or from_commit_sha, target_sha or to_commit_sha, limit, offset)
+
+
+@router.get("/projects/{project_id}/commits/{commit_sha}", response_model=CommitDetailResponse)
+async def retrieve_commit(project_id: str, commit_sha: str, file_limit: int = Query(default=200, ge=1, le=500), file_offset: int = Query(default=0, ge=0)) -> dict[str, object]:
+    try:
+        return ProjectRegistry().commit_detail(project_id, commit_sha, file_limit, file_offset)
+    except HistoryApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/commits/{commit_sha}/graph", response_model=GraphResponse)
+async def build_commit_graph(project_id: str, commit_sha: str, payload: AnalysisRequest | None = None) -> dict[str, object]:
+    try:
+        return ProjectRegistry().build_commit_graph(project_id, commit_sha, payload.configuration if payload else {})
+    except (FileNotFoundError, ValueError, subprocess.CalledProcessError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/commits/{commit_sha}/graph", response_model=GraphResponse)
+async def retrieve_commit_graph(project_id: str, commit_sha: str, node_limit: int = Query(default=500, ge=1, le=5000), node_offset: int = Query(default=0, ge=0), edge_limit: int = Query(default=1000, ge=1, le=10000), edge_offset: int = Query(default=0, ge=0)) -> dict[str, object]:
+    try:
+        return ProjectRegistry().graph_status(project_id, commit_sha, node_limit=node_limit, node_offset=node_offset, edge_limit=edge_limit, edge_offset=edge_offset)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/graph", response_model=GraphResponse)
+async def retrieve_latest_graph(project_id: str, node_limit: int = Query(default=500, ge=1, le=5000), node_offset: int = Query(default=0, ge=0), edge_limit: int = Query(default=1000, ge=1, le=10000), edge_offset: int = Query(default=0, ge=0)) -> dict[str, object]:
+    try:
+        return ProjectRegistry().latest_graph(project_id, node_limit, node_offset, edge_limit, edge_offset)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.get("/graph")
-async def get_graph(repo_path: str = Query(default=".")) -> dict[str, object]:
+async def get_graph(repo_path: str = Query(default="."), project_id: str | None = Query(default=None), commit_sha: str | None = Query(default=None)) -> dict[str, object]:
     builder = GraphBuilder()
-    return builder.build(repo_path)
+    try:
+        return builder.build(_authorized_repo_path(repo_path), project_id=project_id, commit_sha=commit_sha)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/index")
 async def index_repository(repo_path: str = Query(default=".")) -> dict[str, object]:
     indexer = RepositoryIndexer()
-    return indexer.index_repository(repo_path)
+    try:
+        return indexer.index_repository(_authorized_repo_path(repo_path))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/external-deps")
@@ -119,6 +395,10 @@ async def list_external_dependencies(repo_path: str = Query(default=".")) -> dic
     from app.services.external_dependency_detector import ExternalDependencyDetector
 
     detector = ExternalDependencyDetector()
+    try:
+        repo_path = _authorized_repo_path(repo_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     deps = detector.detect(repo_path)
     return {
         "repo_path": repo_path,

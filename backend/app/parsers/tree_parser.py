@@ -36,6 +36,9 @@ class FileAnalysis:
     classes: list[str] = field(default_factory=list)
     functions: list[str] = field(default_factory=list)
     symbols: list[Symbol] = field(default_factory=list)
+    size_bytes: int = 0
+    lines: int = 0
+    complexity: int = 1
 
 
 class TreeSitterParser:
@@ -82,6 +85,12 @@ class TreeSitterParser:
             classes=[name for name, _, _ in classes],
             functions=[name for name, _, _ in functions],
             symbols=symbols,
+            size_bytes=len(source.encode("utf-8")),
+            lines=source.count("\n") + (1 if source else 0),
+            complexity=1 + sum(
+                1 for child in self._walk(root)
+                if child.type in {"if_statement", "for_statement", "while_statement", "case", "except_clause", "catch_clause", "conditional_expression"}
+            ),
         )
 
     def parse_repository(self, root_path: str | Path) -> list[FileAnalysis]:
