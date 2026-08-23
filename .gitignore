@@ -18,6 +18,9 @@ dist/
 *.sqlite
 cache/
 models/
+!backend/app/models/
+!backend/app/models/**
+backend/app/models/__pycache__/
 output/
 data/
 
