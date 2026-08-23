@@ -72,6 +72,8 @@ Then open:
 - Frontend: http://localhost:5173
 - Backend: http://localhost:8000/health
 
+For the complete local pilot workflow, including safe repository roots, multi-project setup, profiles, history backfill, artifact interpretation, defects, SZZ candidates, and troubleshooting, see [`docs/PILOT_GUIDE.md`](docs/PILOT_GUIDE.md).
+
 ## Multi-project workflow
 
 CodeOracle is designed to support several repositories at the same time:
