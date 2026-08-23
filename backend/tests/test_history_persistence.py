@@ -137,7 +137,7 @@ def test_sync_processes_only_new_commits_on_fast_forward_and_is_idempotent(
 
 
 def test_sync_resumes_after_failed_batch_without_duplicates(
-    git_repository: Path, monkeypatch, 
+    git_repository: Path, monkeypatch,
 ) -> None:
     source = git_repository / "history.txt"
     for index in range(5):
