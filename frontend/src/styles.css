@@ -101,6 +101,11 @@ h1 {
   border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .project-registry-box {
   margin-bottom: 24px;
   padding: 18px 20px;
@@ -154,6 +159,21 @@ h1 {
 
 .empty-projects {
   color: #a5b4cf;
+}
+
+.pipeline-message,
+.pipeline-error {
+  margin: 14px 0 0;
+  color: #a5b4cf;
+  font-size: 0.85rem;
+}
+
+.pipeline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #fca5a5;
 }
 
 .summary-grid {
@@ -255,6 +275,47 @@ h1 {
   flex-direction: column;
   gap: 8px;
   margin-bottom: 16px;
+}
+
+.artifact-status-row,
+.changed-files-row,
+.comparison-controls,
+.comparison-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.artifact-status-row {
+  margin: -4px 0 14px;
+  color: #a5b4cf;
+  font-size: 0.78rem;
+}
+
+.changed-files-row {
+  margin-bottom: 18px;
+}
+
+.changed-files-row strong {
+  color: #dfe7f8;
+  font-size: 0.82rem;
+}
+
+.comparison-controls select {
+  flex: 1 1 220px;
+  min-width: 0;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.8);
+  border-radius: 10px;
+  color: white;
+  padding: 10px 12px;
+}
+
+.comparison-result {
+  margin-top: 14px;
+  color: #cbd5e1;
+  font-size: 0.85rem;
 }
 
 .graph-filter-row {

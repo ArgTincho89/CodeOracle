@@ -1,5 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import ForceGraph3D from 'react-force-graph-3d';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  compareCommits,
+  getAnalysis,
+  getCommitDetail,
+  getFeatures,
+  getExternalDependencies,
+  getGraphSnapshot,
+  getHistory,
+  getRisk,
+  getScannerRuns,
+  getSyncStatus,
+  listProjects,
+  runAnalysis,
+  runFeatures,
+  runGraphSnapshot,
+  runRisk,
+  runScanner,
+  startSync,
+  type Analysis,
+  type Comparison,
+  type Features,
+  type ScannerRun,
+  type SyncStatus,
+} from './api';
+import type { ForceGraphMethods } from 'react-force-graph-3d';
 
 type NodeItem = {
   id: string;
@@ -21,11 +45,10 @@ type RiskSummary = {
 };
 
 type ProjectEntry = {
+  project_id: string;
   name: string;
-  path: string;
-  active: boolean;
-  historical_commits: number;
-  last_analyzed_at?: string | null;
+  repo_path: string;
+  state: { active: boolean; historical_commits: number; last_analyzed_at?: string | null };
 };
 
 type HistoryEntry = {
@@ -33,10 +56,21 @@ type HistoryEntry = {
   author: string;
   date: string;
   summary: string;
-  files_changed: Array<{ path: string; added: number; deleted: number }>;
+  files_changed: Array<{ path: string; added: number; deleted: number; status?: string }>;
 };
 
-type GraphNode = NodeItem & { risk: number; color: string; val: number; files: string[]; fileCount: number };
+type GraphStatus = 'changed' | 'added' | 'removed' | 'impacted' | 'unchanged';
+
+type GraphNode = NodeItem & {
+  risk: number;
+  color: string;
+  val: number;
+  files: string[];
+  fileCount: number;
+  status: GraphStatus;
+  x?: number;
+  y?: number;
+};
 
 type GraphLink = {
   source: string;
@@ -44,9 +78,10 @@ type GraphLink = {
   type: string;
   color: string;
   value: number;
+  status: GraphStatus;
 };
 
-const DEFAULT_REPO = 'C:\\Users\\mmiles\\Desktop\\Personal\\IA\\CodeOracle';
+const DEFAULT_REPO = '';
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
@@ -59,8 +94,27 @@ const getRiskColor = (risk: number) => {
 
 const normalizePath = (value: string) => value.trim().replace(/\\/g, '/').toLowerCase();
 
+const statusColors: Record<GraphStatus, string> = {
+  changed: '#fbbf24',
+  added: '#34d399',
+  removed: '#fb7185',
+  impacted: '#a78bfa',
+  unchanged: '#64748b',
+};
+
+const statusLabels: Record<GraphStatus, string> = {
+  changed: 'Changed',
+  added: 'Added',
+  removed: 'Removed',
+  impacted: 'Impacted',
+  unchanged: 'Unchanged',
+};
+
+const edgeKey = (source: string, target: string, type: string) => `${source}::${target}::${type}`;
+
+const ForceGraph3D = lazy(() => import('react-force-graph-3d')) as typeof import('react-force-graph-3d').default;
+
 export default function App() {
-  const graphRef = useRef<any>(null);
   const [repoPath, setRepoPath] = useState(DEFAULT_REPO);
   const [nodes, setNodes] = useState<NodeItem[]>([]);
   const [edges, setEdges] = useState<EdgeItem[]>([]);
@@ -70,82 +124,201 @@ export default function App() {
   const [selectedProject, setSelectedProject] = useState<string>('');
   const [historyInfo, setHistoryInfo] = useState<{ commits_analyzed: number; history: HistoryEntry[] } | null>(null);
   const [selectedCommit, setSelectedCommit] = useState<string>('');
-  const [selectedNode, setSelectedNode] = useState<NodeItem | null>(null);
+  const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [graphFilter, setGraphFilter] = useState<'all' | 'at-risk' | 'changed'>('all');
   const [loading, setLoading] = useState(true);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const [commitDetail, setCommitDetail] = useState<Awaited<ReturnType<typeof getCommitDetail>> | null>(null);
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [features, setFeatures] = useState<Features | null>(null);
+  const [scannerRuns, setScannerRuns] = useState<ScannerRun[]>([]);
+  const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [comparisonBase, setComparisonBase] = useState('');
+  const [comparisonTarget, setComparisonTarget] = useState('');
+  const [comparisonLoading, setComparisonLoading] = useState(false);
+  const [pipelineMessage, setPipelineMessage] = useState('');
+  const [pipelineError, setPipelineError] = useState<string | null>(null);
+  const requestId = useRef(0);
+  const pipelineRequestId = useRef(0);
+  const pipelineController = useRef<AbortController | null>(null);
+  const comparisonRequestId = useRef(0);
+  const graphRef = useRef<ForceGraphMethods<GraphNode, GraphLink>>();
 
   const refreshProjects = async () => {
     try {
-      const projectRes = await fetch('http://localhost:8000/api/projects');
-      const projectJson = await projectRes.json();
-      const list = (projectJson.projects ?? []) as ProjectEntry[];
+      const { projects: list } = await listProjects();
       setProjects(list);
       if (!selectedProject && list.length > 0) {
-        setSelectedProject(list[0].name);
+        setSelectedProject(list[0].project_id);
       }
     } catch (error) {
       console.error('Failed to load project registry', error);
     }
   };
 
-  const saveProject = async () => {
-    const pathToSave = repoPath || DEFAULT_REPO;
+const saveProject = async () => {
+    const pathToSave = repoPath.trim() || DEFAULT_REPO;
+    if (!pathToSave) return;
     try {
       const response = await fetch('http://localhost:8000/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: selectedProject || 'My project', repo_path: pathToSave }),
+        body: JSON.stringify({ name: 'My project', repo_path: pathToSave }),
       });
-      await response.json();
-      setSelectedProject((current) => current || pathToSave.split('\\').pop() || 'My project');
+      const saved = await response.json();
+      setSelectedProject(saved.project?.project_id || selectedProject);
       await refreshProjects();
     } catch (error) {
       console.error('Failed to save project', error);
     }
   };
 
-  const bootstrapHistory = async (targetRepo = repoPath || DEFAULT_REPO) => {
+  const bootstrapHistory = async (projectId = selectedProject, activeRequest = requestId.current) => {
+    if (!projectId) return;
     try {
-      const response = await fetch(`http://localhost:8000/api/projects/history?repo_path=${encodeURIComponent(targetRepo)}&max_commits=200`);
-      const json = await response.json();
+      const json = await getHistory(projectId);
+      if (activeRequest !== requestId.current) return;
       const history = (json.history ?? []) as HistoryEntry[];
       setHistoryInfo({ commits_analyzed: json.commits_analyzed ?? history.length, history });
+      const status = await getSyncStatus(projectId).catch(() => null);
+      if (activeRequest !== requestId.current) return;
+      setSyncStatus(status);
       if (history.length > 0) {
-        setSelectedCommit(history[history.length - 1].sha);
+        setSelectedCommit((current) => history.some((entry) => entry.sha === current) ? current : history[history.length - 1].sha);
       }
     } catch (error) {
       console.error('Failed to bootstrap project history', error);
+      if (activeRequest !== requestId.current) return;
       setHistoryInfo({ commits_analyzed: 0, history: [] });
+      setSyncStatus(null);
     }
   };
 
-  const loadProject = async (targetRepo: string) => {
-    setLoading(true);
+  const loadCommit = async (projectId: string, sha: string) => {
+    const id = ++requestId.current;
+    const controller = new AbortController();
     try {
-      const [graphRes, riskRes, externalRes] = await Promise.all([
-        fetch(`http://localhost:8000/api/graph?repo_path=${encodeURIComponent(targetRepo)}`),
-        fetch('http://localhost:8000/api/risk?files_touched=8&external_proximity=0.8&risk_signal=0.9'),
-        fetch(`http://localhost:8000/api/external-deps?repo_path=${encodeURIComponent(targetRepo)}`),
+      const results = await Promise.allSettled([
+        getCommitDetail(projectId, sha, controller.signal),
+        getGraphSnapshot(projectId, sha, controller.signal),
+        getAnalysis(projectId, sha, controller.signal),
+        getFeatures(projectId, sha, controller.signal),
+        getRisk(projectId, sha, controller.signal),
+        getScannerRuns(projectId, sha, controller.signal),
       ]);
+      if (id !== requestId.current) return;
+      const [detail, graph, nextAnalysis, nextFeatures, nextRisk, scanners] = results;
+      setCommitDetail(detail.status === 'fulfilled' ? detail.value : null);
+      setNodes(graph.status === 'fulfilled' ? graph.value.nodes : []);
+      setEdges(graph.status === 'fulfilled' ? graph.value.edges : []);
+      setAnalysis(nextAnalysis.status === 'fulfilled' ? nextAnalysis.value : null);
+      setFeatures(nextFeatures.status === 'fulfilled' ? nextFeatures.value : null);
+      setRisk(nextRisk.status === 'fulfilled' ? { risk_score: nextRisk.value.risk_score, internal_risk: 0, external_risk: 0, summary: nextRisk.value.risk_category } : null);
+      setScannerRuns(scanners.status === 'fulfilled' ? scanners.value.runs : []);
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  };
 
-      const graphJson = await graphRes.json();
-      const riskJson = await riskRes.json();
-      const externalJson = await externalRes.json();
-
-      setNodes((graphJson.nodes ?? []) as NodeItem[]);
-      setEdges((graphJson.edges ?? []) as EdgeItem[]);
-      setRisk(riskJson as RiskSummary);
-      setExternalDeps(externalJson.dependencies ?? []);
-      await bootstrapHistory(targetRepo);
+  const loadProject = async (targetRepo: string, projectId = selectedProject) => {
+    const id = ++requestId.current;
+    setLoading(true);
+    setSelectedNode(null);
+    setNodes([]);
+    setEdges([]);
+    setRisk(null);
+    setAnalysis(null);
+    setFeatures(null);
+    setCommitDetail(null);
+    setComparison(null);
+    try {
+      await Promise.all([
+        bootstrapHistory(projectId, id),
+        getExternalDependencies(targetRepo).then((result) => {
+          if (id === requestId.current) setExternalDeps(result.dependencies);
+        }).catch(() => {
+          if (id === requestId.current) setExternalDeps([]);
+        }),
+      ]);
     } catch (error) {
+      if (id !== requestId.current) return;
       console.error('Failed to load CodeOracle data', error);
       setNodes([]);
       setEdges([]);
-      setRisk({ risk_score: 0, internal_risk: 0, external_risk: 0, summary: 'No data available' });
+      setRisk(null);
       setExternalDeps([]);
       setHistoryInfo({ commits_analyzed: 0, history: [] });
+      setSyncStatus(null);
     } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  };
+
+  const syncCurrentRef = async (projectId: string, signal: AbortSignal, isActive: () => boolean) => {
+    let status = await startSync(projectId, 'HEAD', 50, signal);
+    while (status.state === 'queued' || status.state === 'running' || status.state === 'partial') {
+      if (!isActive()) throw new DOMException('Analysis request was superseded', 'AbortError');
+      setSyncStatus(status);
+      setPipelineMessage(`Syncing current HEAD (${status.processed_commits}/${status.total_commits})`);
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+      status = await getSyncStatus(projectId, signal);
+    }
+    if (!isActive()) throw new DOMException('Analysis request was superseded', 'AbortError');
+    setSyncStatus(status);
+    if (status.state !== 'completed') throw new Error(status.error || `Synchronization ${status.state}`);
+    return status.target_head;
+  };
+
+  const analyzeCurrentProject = async () => {
+    if (!selectedProject) return;
+    const projectId = selectedProject;
+    const id = ++pipelineRequestId.current;
+    pipelineController.current?.abort();
+    const controller = new AbortController();
+    pipelineController.current = controller;
+    const isActive = () => id === pipelineRequestId.current && projectId === selectedProject;
+    setLoading(true);
+    setPipelineError(null);
+    setPipelineMessage('Synchronizing current HEAD...');
+    try {
+      const headSha = await syncCurrentRef(projectId, controller.signal, isActive);
+      if (!isActive()) return;
+
+      setPipelineMessage('Refreshing persisted history...');
+      const historyResponse = await getHistory(projectId, controller.signal);
+      if (!isActive()) return;
+      const history = (historyResponse.history ?? []) as HistoryEntry[];
+      setHistoryInfo({ commits_analyzed: historyResponse.commits_analyzed ?? history.length, history });
+      if (!history.some((entry) => entry.sha === headSha)) throw new Error('Synchronized HEAD is not present in persisted history.');
+      setSelectedCommit(headSha);
+
+      setPipelineMessage('Building analysis artifacts...');
+      const prerequisiteResults = await Promise.allSettled([
+        runAnalysis(projectId, headSha, undefined, {}, controller.signal),
+        runGraphSnapshot(projectId, headSha, {}, controller.signal),
+      ]);
+      if (!isActive()) return;
+      setPipelineMessage('Calculating features, risk, and scanners...');
+      const derivedResults = await Promise.allSettled([
+        runFeatures(projectId, headSha, undefined, controller.signal),
+        runRisk(projectId, headSha, undefined, controller.signal),
+        runScanner(projectId, headSha, 'dependency-manifest', undefined, {}, controller.signal),
+      ]);
+      if (!isActive()) return;
+      const failures = [...prerequisiteResults, ...derivedResults].filter((result) => result.status === 'rejected');
+      if (failures.length > 0) {
+        setPipelineError(`${failures.length} artifact${failures.length === 1 ? '' : 's'} failed. Retry to complete the current commit.`);
+      }
+      setPipelineMessage(failures.length > 0 ? 'Analysis completed with partial results.' : 'Analysis completed.');
+      await loadCommit(projectId, headSha);
+    } catch (error) {
+      if (!isActive() || (error instanceof DOMException && error.name === 'AbortError')) return;
+      console.error('Failed to analyze current project', error);
+      setPipelineError(error instanceof Error ? error.message : 'Analysis failed.');
+      setPipelineMessage('Analysis failed.');
       setLoading(false);
+    } finally {
+      if (pipelineController.current === controller) pipelineController.current = null;
     }
   };
 
@@ -184,6 +357,21 @@ export default function App() {
     };
 
     const moduleFiles = new Map<string, Set<string>>();
+    const moduleStatuses = new Map<string, GraphStatus>();
+    const statusPriority: Record<GraphStatus, number> = { unchanged: 0, impacted: 1, added: 2, changed: 3, removed: 4 };
+
+    const fileStatus = (filePath: string): GraphStatus | null => {
+      const file = (selectedCommitEntry?.files_changed ?? []).find((entry) => {
+        const changedPath = normalizePath(entry.path);
+        const normalized = normalizePath(filePath);
+        return normalized.includes(changedPath) || changedPath.includes(normalized);
+      });
+      if (!file) return null;
+      const status = (file.status ?? 'M').toLowerCase();
+      if (status.startsWith('a')) return 'added';
+      if (status.startsWith('d')) return 'removed';
+      return 'changed';
+    };
 
     nodes.forEach((node) => {
       const nodeId = normalizePath(node.id);
@@ -206,6 +394,10 @@ export default function App() {
       riskMap.set(node.id, clamp(score, 5, 100));
 
       const moduleKey = resolveModuleKey(node.id);
+      const directStatus = fileStatus(node.id);
+      if (directStatus && statusPriority[directStatus] > statusPriority[moduleStatuses.get(moduleKey) ?? 'unchanged']) {
+        moduleStatuses.set(moduleKey, directStatus);
+      }
       if (!moduleFiles.has(moduleKey)) {
         moduleFiles.set(moduleKey, new Set());
       }
@@ -230,6 +422,7 @@ export default function App() {
         val: 18,
         files: [],
         fileCount: 0,
+        status: moduleStatuses.get(moduleKey) ?? 'unchanged',
       } as GraphNode;
 
       const riskValue = riskMap.get(node.id) ?? 18;
@@ -239,6 +432,8 @@ export default function App() {
       const moduleFileSet = moduleFiles.get(moduleKey) ?? new Set<string>();
       current.files = Array.from(moduleFileSet).slice(0, 8);
       current.fileCount = current.files.length;
+      current.status = moduleStatuses.get(moduleKey) ?? current.status;
+      current.color = statusColors[current.status];
       moduleNodes.set(moduleKey, current);
     });
 
@@ -255,6 +450,7 @@ export default function App() {
         type: edge.type,
         color: '#4ecdc4',
         value: 0,
+        status: 'unchanged',
       } as GraphLink;
 
       const sourceRisk = riskMap.get(edge.source) ?? 18;
@@ -262,7 +458,25 @@ export default function App() {
       const merged = Math.max(sourceRisk, targetRisk);
       existing.value += edge.type === 'imports' ? 2.2 : 1.4;
       existing.color = merged >= 80 ? '#ff5a5f' : merged >= 60 ? '#ff9f43' : '#4ecdc4';
+      existing.status = existing.status === 'unchanged' && (moduleStatuses.get(sourceKey) ?? 'unchanged') === 'unchanged' && (moduleStatuses.get(targetKey) ?? 'unchanged') === 'unchanged' ? 'unchanged' : 'impacted';
       moduleLinks.set(key, existing);
+    });
+
+    moduleLinks.forEach((link) => {
+      if (link.status === 'impacted') return;
+      const sourceStatus = moduleStatuses.get(link.source) ?? 'unchanged';
+      const targetStatus = moduleStatuses.get(link.target) ?? 'unchanged';
+      if (sourceStatus !== 'unchanged' || targetStatus !== 'unchanged') link.status = 'impacted';
+    });
+
+    moduleLinks.forEach((link) => {
+      if (link.status !== 'impacted') return;
+      if (!moduleStatuses.has(link.source)) moduleStatuses.set(link.source, 'impacted');
+      if (!moduleStatuses.has(link.target)) moduleStatuses.set(link.target, 'impacted');
+    });
+    moduleNodes.forEach((node) => {
+      node.status = moduleStatuses.get(node.id) ?? 'unchanged';
+      node.color = statusColors[node.status];
     });
 
     let dimensionedNodes = Array.from(moduleNodes.values())
@@ -293,14 +507,43 @@ export default function App() {
 
   useEffect(() => {
     refreshProjects();
-    loadProject(DEFAULT_REPO);
   }, []);
 
   useEffect(() => {
+    const project = projects.find((item) => item.project_id === selectedProject);
+    if (project) {
+      setRepoPath(project.repo_path);
+      void loadProject(project.repo_path, project.project_id);
+    }
+  }, [selectedProject, projects]);
+
+  useEffect(() => {
+    if (selectedProject && selectedCommit) void loadCommit(selectedProject, selectedCommit);
+  }, [selectedProject, selectedCommit]);
+
+  const runComparison = async () => {
+    if (!selectedProject || !comparisonBase || !comparisonTarget) return;
+    const id = ++comparisonRequestId.current;
+    const projectId = selectedProject;
+    const baseSha = comparisonBase;
+    const targetSha = comparisonTarget;
+    setComparisonLoading(true);
+    try {
+      const result = await compareCommits(projectId, baseSha, targetSha);
+      if (id === comparisonRequestId.current && projectId === selectedProject) setComparison(result);
+    } catch (error) {
+      console.error('Failed to compare commits', error);
+      if (id === comparisonRequestId.current) setComparison(null);
+    } finally {
+      if (id === comparisonRequestId.current) setComparisonLoading(false);
+    }
+  };
+
+  useEffect(() => {
     if (graphRef.current) {
-      graphRef.current.cameraPosition({ z: 220, x: 20, y: 20 }, 1000);
-      graphRef.current.d3Force('charge').strength(-120);
-      graphRef.current.d3Force('link').distance(30);
+      graphRef.current.cameraPosition({ z: 220, x: 20, y: 20 }, undefined, 1000);
+      graphRef.current.d3Force('charge')?.strength(-120);
+      graphRef.current.d3Force('link')?.distance(30);
     }
   }, [graphData]);
 
@@ -329,9 +572,9 @@ export default function App() {
         </div>
         <div className="action-stack">
           <button className="secondary-button" onClick={saveProject}>Guardar proyecto</button>
-          <button className="secondary-button" onClick={() => bootstrapHistory(repoPath || DEFAULT_REPO)}>Cargar historial</button>
-          <button className="primary-button" onClick={() => loadProject(repoPath || DEFAULT_REPO)}>
-            Analizar proyecto
+          <button className="secondary-button" onClick={() => bootstrapHistory()}>Cargar historial</button>
+           <button className="primary-button" onClick={() => void analyzeCurrentProject()} disabled={loading || !selectedProject}>
+             {loading && pipelineMessage ? pipelineMessage : 'Analyze project'}
           </button>
         </div>
       </header>
@@ -349,29 +592,30 @@ export default function App() {
       <section className="project-registry-box">
         <div className="project-registry-header">
           <h2>Registro de proyectos</h2>
-          <span>{historyInfo ? `${historyInfo.commits_analyzed} commits cargados` : 'Listo'}</span>
+          <span>{syncStatus ? `Sync: ${syncStatus.state} (${syncStatus.processed_commits}/${syncStatus.total_commits})` : historyInfo ? `${historyInfo.commits_analyzed} commits cargados` : 'Listo'}</span>
         </div>
-        <div className="project-list">
+         <div className="project-list">
           {projects.length === 0 ? (
             <div className="empty-projects">No hay repos guardados todavía.</div>
           ) : (
             projects.map((project) => (
               <button
-                key={`${project.name}-${project.path}`}
-                className={`project-chip ${selectedProject === project.name ? 'selected' : ''}`}
+                key={project.project_id}
+                className={`project-chip ${selectedProject === project.project_id ? 'selected' : ''}`}
                 onClick={() => {
-                  setSelectedProject(project.name);
-                  setRepoPath(project.path);
-                  loadProject(project.path);
+                  setSelectedProject(project.project_id);
+                  setRepoPath(project.repo_path);
                 }}
               >
                 <strong>{project.name}</strong>
-                <small>{project.historical_commits} commits</small>
+                <small>{project.state.historical_commits} commits</small>
               </button>
             ))
           )}
-        </div>
-      </section>
+         </div>
+         {pipelineMessage ? <p className={`pipeline-message ${pipelineError ? 'error' : ''}`} role="status">{pipelineMessage}</p> : null}
+         {pipelineError ? <div className="pipeline-error" role="alert"><span>{pipelineError}</span><button className="secondary-button" onClick={() => void analyzeCurrentProject()}>Retry</button></div> : null}
+       </section>
 
       <section className="summary-grid">
         <div className="summary-card">
@@ -384,7 +628,7 @@ export default function App() {
         </div>
         <div className="summary-card">
           <span>Causa principal</span>
-          <strong>{risk ? (risk.external_risk > risk.internal_risk ? 'Externa' : 'Interna') : '—'}</strong>
+          <strong>{risk?.summary ?? '—'}</strong>
         </div>
       </section>
 
@@ -394,10 +638,10 @@ export default function App() {
             <h2>Mapa de arquitectura y dependencias</h2>
             <p className="panel-subtitle">Visualización multidimensional del código con riesgo por commit / MR</p>
           </div>
-          <div className="risk-legend">
-            <span><i className="dot red" />Alto</span>
-            <span><i className="dot orange" />Medio</span>
-            <span><i className="dot green" />Bajo</span>
+           <div className="risk-legend" aria-label="Temporal graph legend">
+             {(Object.keys(statusLabels) as GraphStatus[]).map((status) => (
+               <span key={status}><i className="dot" style={{ backgroundColor: statusColors[status] }} />{statusLabels[status]}</span>
+             ))}
           </div>
         </div>
 
@@ -419,6 +663,20 @@ export default function App() {
               <option value="">Sin historial</option>
             )}
           </select>
+        </div>
+
+        <div className="artifact-status-row">
+          <span>Commit: {selectedCommitEntry?.sha.slice(0, 12) ?? '—'}</span>
+          <span>Graph: {commitDetail?.graph.available ? `${commitDetail.graph.status} / ${commitDetail.graph.completeness}` : 'unavailable'}</span>
+          <span>Analysis: {commitDetail?.analysis.available ? `${analysis?.status ?? commitDetail.analysis.status}` : 'unavailable'}</span>
+          <span>Features: {features ? `${Object.keys(features.features).length} values` : 'unavailable'}</span>
+          <span>Scanners: {scannerRuns.length}</span>
+        </div>
+        <div className="changed-files-row">
+          <strong>Changed files</strong>
+          {commitDetail?.commit.files_changed.length ? commitDetail.commit.files_changed.map((file) => (
+            <span key={`${file.status}-${file.path}`} className="tag">{file.status ?? 'M'} {file.path}</span>
+          )) : <span className="empty-projects">Unavailable</span>}
         </div>
 
         <div className="graph-filter-row">
@@ -446,36 +704,39 @@ export default function App() {
         </div>
 
         {loading ? (
-          <div className="loading-box">Cargando gráfico 3D…</div>
+           <div className="loading-box">Loading temporal graph...</div>
         ) : (
           <div className="graph-layout">
             <div className="force-graph-wrap">
               {nodes.length === 0 ? (
                 <div className="loading-box">No hay datos de grafo para este repositorio.</div>
-              ) : (
-                <ForceGraph3D
-                  ref={graphRef}
-                  graphData={graphData}
-                  backgroundColor="#0c1220"
-                  nodeLabel={(node: any) => `${node.label}\nRiesgo: ${node.risk ?? 0}%`}
-                  nodeRelSize={7}
-                  nodeColor={(node: any) => node.color}
-                  linkColor={(link: any) => link.color}
-                  linkWidth={(link: any) => 0.6 + (link.value ?? 1) * 0.8}
-                  linkDirectionalParticles={2}
-                  linkDirectionalParticleSpeed={0.003}
-                  linkDirectionalParticleWidth={1.2}
-                  d3VelocityDecay={0.25}
-                  onNodeClick={(node) => setSelectedNode(node as NodeItem)}
-                  onNodeDragEnd={(node: any) => {
-                    node.fx = node.x;
-                    node.fy = node.y;
-                    node.fz = node.z;
-                  }}
-                  enableNavigationControls
-                  showNavInfo={false}
-                />
-              )}
+               ) : (
+                 <Suspense fallback={<div className="loading-box" role="status" aria-live="polite">Loading 3D graph...</div>}>
+                   <ForceGraph3D<GraphNode, GraphLink>
+                     ref={graphRef}
+                     graphData={graphData}
+                     backgroundColor="#0c1220"
+                     nodeLabel={(node) => `${node.label}\nStatus: ${statusLabels[node.status]}\nRisk: ${node.risk}%`}
+                     linkLabel={(link) => `${link.source} -> ${link.target}\nStatus: ${statusLabels[link.status]}`}
+                     nodeRelSize={7}
+                     nodeColor={(node) => statusColors[node.status]}
+                     linkColor={(link) => link.status === 'impacted' ? statusColors.impacted : link.color}
+                     linkWidth={(link) => 0.6 + link.value * 0.8}
+                     linkDirectionalParticles={2}
+                     linkDirectionalParticleSpeed={0.003}
+                     linkDirectionalParticleWidth={1.2}
+                     d3VelocityDecay={0.25}
+                     onNodeClick={(node) => setSelectedNode(node)}
+                     onNodeDragEnd={(node) => {
+                       node.fx = node.x;
+                       node.fy = node.y;
+                       node.fz = node.z;
+                     }}
+                     enableNavigationControls
+                     showNavInfo={false}
+                   />
+                 </Suspense>
+               )}
             </div>
 
             <aside className="inspector-panel">
@@ -535,6 +796,35 @@ export default function App() {
             </aside>
           </div>
         )}
+      </section>
+
+      <section className="graph-panel secondary-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Compare commits</h2>
+            <p className="panel-subtitle">Uses persisted graph snapshots from this project.</p>
+          </div>
+        </div>
+        <div className="comparison-controls">
+          <select value={comparisonBase} onChange={(event) => setComparisonBase(event.target.value)} aria-label="Base commit">
+            <option value="">Base commit</option>
+            {historyInfo?.history.map((entry) => <option key={entry.sha} value={entry.sha}>{entry.summary} ({entry.sha.slice(0, 7)})</option>)}
+          </select>
+          <select value={comparisonTarget} onChange={(event) => setComparisonTarget(event.target.value)} aria-label="Target commit">
+            <option value="">Target commit</option>
+            {historyInfo?.history.map((entry) => <option key={entry.sha} value={entry.sha}>{entry.summary} ({entry.sha.slice(0, 7)})</option>)}
+          </select>
+          <button className="secondary-button" onClick={runComparison} disabled={comparisonLoading || !comparisonBase || !comparisonTarget}>
+            {comparisonLoading ? 'Comparing…' : 'Compare'}
+          </button>
+        </div>
+        {comparison ? (
+          <div className="comparison-result">
+            <strong>{comparison.completeness}</strong>
+            <span>{comparison.files.added.length} added, {comparison.files.removed.length} removed, {comparison.files.changed.length} changed files</span>
+            {comparison.truncated ? <span>Result truncated.</span> : null}
+          </div>
+        ) : <p className="empty-projects">Select two commits with complete graph snapshots.</p>}
       </section>
 
       <section className="graph-panel secondary-panel">
