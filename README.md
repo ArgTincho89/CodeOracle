@@ -124,21 +124,28 @@ The architecture is designed so each project has its own timeline:
 
 ## Current status
 
-This repository contains the core working foundation for the product described in the design docs:
+The MVP is functional and tested (63 backend tests, CI pipeline on GitHub Actions). What works today:
 
-- FastAPI backend with repository analysis endpoints
-- React dashboard shell with project analysis flow
-- repo indexing and graph extraction
-- external dependency detection
-- risk estimation logic
-- local-first architecture with SQLite/local persistence in mind
+- Multi-project registry with idempotent registration and path-safety validation.
+- Historical Git backfill with resumable pagination, incremental sync, and force-push/rewind detection.
+- Commit-scoped graph snapshots, analysis (Tree-sitter for Python/JS/TS/Java), feature records, and scanner runs.
+- Deterministic risk baseline with separate security/regression/test-impact/dependency dimensions, cold-start labeling, and explainable confidence scores.
+- Conservative SZZ candidates generated from registered confirmed defects (manual registration, human review required).
+- DEV / INT / PRE profile-based artifact isolation with configuration hashing.
+- Built-in `dependency-manifest` scanner with pluggable adapter contract for future tools.
+- Chronological evaluation reports without data leakage.
+- Temporal 3D graph visualization with commit comparison and staleness guards.
+- GitHub Actions CI (Python 3.12 pytest, Node 20 build/audit) on every push to `main`.
+- Docker Compose support (pending validation on a host with Docker installed).
+
+Data stays local. No telemetry, no external analysis services.
 
 ## Roadmap
 
-Planned next steps for a production-ready version:
+Next steps toward a production-ready version:
 
-- proper project registry and multi-project selection UI
-- per-project snapshot history and diff tracking
-- commit-aware change monitoring
-- configurable polling and repo watchers
-- richer risk scoring and historical trend analysis
+- Docker Compose validation and hardened container defaults.
+- Configurable repo polling and file-watcher-based change detection.
+- Calibrated risk scoring with labeled feedback loops.
+- Additional scanner adapters (static analysis, complexity, dependency vulnerability feeds).
+- Full frontend flows for defect registration, SZZ candidate review, and profile management.
