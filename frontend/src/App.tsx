@@ -116,6 +116,7 @@ const ForceGraph3D = lazy(() => import('react-force-graph-3d')) as typeof import
 
 export default function App() {
   const [repoPath, setRepoPath] = useState(DEFAULT_REPO);
+  const [projectName, setProjectName] = useState('');
   const [nodes, setNodes] = useState<NodeItem[]>([]);
   const [edges, setEdges] = useState<EdgeItem[]>([]);
   const [risk, setRisk] = useState<RiskSummary | null>(null);
@@ -126,7 +127,8 @@ export default function App() {
   const [selectedCommit, setSelectedCommit] = useState<string>('');
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [graphFilter, setGraphFilter] = useState<'all' | 'at-risk' | 'changed'>('all');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [commitDetail, setCommitDetail] = useState<Awaited<ReturnType<typeof getCommitDetail>> | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
@@ -160,10 +162,11 @@ const saveProject = async () => {
     const pathToSave = repoPath.trim() || DEFAULT_REPO;
     if (!pathToSave) return;
     try {
+      const nameToSave = projectName.trim() || 'My project';
       const response = await fetch('http://localhost:8000/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'My project', repo_path: pathToSave }),
+        body: JSON.stringify({ name: nameToSave, repo_path: pathToSave }),
       });
       const saved = await response.json();
       setSelectedProject(saved.project?.project_id || selectedProject);
@@ -277,7 +280,7 @@ const saveProject = async () => {
     const controller = new AbortController();
     pipelineController.current = controller;
     const isActive = () => id === pipelineRequestId.current && projectId === selectedProject;
-    setLoading(true);
+    setAnalyzing(true);
     setPipelineError(null);
     setPipelineMessage('Synchronizing current HEAD...');
     try {
@@ -316,9 +319,9 @@ const saveProject = async () => {
       console.error('Failed to analyze current project', error);
       setPipelineError(error instanceof Error ? error.message : 'Analysis failed.');
       setPipelineMessage('Analysis failed.');
-      setLoading(false);
     } finally {
       if (pipelineController.current === controller) pipelineController.current = null;
+      setAnalyzing(false);
     }
   };
 
@@ -573,13 +576,20 @@ const saveProject = async () => {
         <div className="action-stack">
           <button className="secondary-button" onClick={saveProject}>Guardar proyecto</button>
           <button className="secondary-button" onClick={() => bootstrapHistory()}>Cargar historial</button>
-           <button className="primary-button" onClick={() => void analyzeCurrentProject()} disabled={loading || !selectedProject}>
-             {loading && pipelineMessage ? pipelineMessage : 'Analyze project'}
+           <button className="primary-button" onClick={() => void analyzeCurrentProject()} disabled={analyzing || !selectedProject}>
+             {analyzing && pipelineMessage ? pipelineMessage : 'Analyze project'}
           </button>
         </div>
       </header>
 
       <div className="repo-input-row">
+        <label htmlFor="projectName">Nombre del proyecto</label>
+        <input
+          id="projectName"
+          value={projectName}
+          onChange={(event) => setProjectName(event.target.value)}
+          placeholder="Mi proyecto"
+        />
         <label htmlFor="repoPath">Ruta del repositorio</label>
         <input
           id="repoPath"

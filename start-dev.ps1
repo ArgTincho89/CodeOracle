@@ -30,8 +30,7 @@ Write-Host "Starting backend on http://localhost:8000"
 $BackendProcess = Start-Process -FilePath $PythonExe -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000" -WorkingDirectory $BackendDir -PassThru -NoNewWindow
 
 Write-Host "Starting frontend on http://localhost:5173"
-$NpmCommand = Get-Command npm -ErrorAction Stop
-$FrontendProcess = Start-Process -FilePath $NpmCommand.Source -ArgumentList "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173" -WorkingDirectory $FrontendDir -PassThru -NoNewWindow
+$FrontendProcess = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "npx", "vite", "--host", "0.0.0.0", "--port", "5173" -WorkingDirectory $FrontendDir -PassThru -NoNewWindow
 
 Write-Host "CodeOracle is starting."
 Write-Host "Backend PID: $($BackendProcess.Id)"
