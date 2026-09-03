@@ -1,0 +1,96 @@
+schema: spec-driven
+
+project: CodeOracle
+
+context: |
+  Tech stack: Python 3.12 FastAPI backend + React 18 + TypeScript + Vite frontend.
+  Architecture: Service-oriented FastAPI app with SQLAlchemy ORM, ProjectRegistry orchestration,
+  GraphBuilder dependency graphs, SQLite local-first storage.
+  Testing: pytest for backend; frontend has no test runner (build uses tsc + vite).
+  Style: No configured linter/formatter; frontend type-check via tsc in npm run build.
+  CI: GitHub Actions (backend pytest, frontend build + npm audit).
+
+mode: openspec
+artifact_store: openspec
+delivery_strategy: auto-chain
+review_budget_lines: 400
+
+strict_tdd: false
+
+rules:
+  proposal:
+    - Preserve existing proposal.md and openspec/changes/{change}/proposal.md alignment.
+    - Include rollback plan for risky changes.
+  specs:
+    - Use Given/When/Then for scenarios.
+    - Use RFC 2119 keywords (MUST, SHALL, SHOULD, MAY).
+  design:
+    - Include sequence diagrams for complex flows.
+    - Document architecture decisions with rationale.
+  tasks:
+    - Group by phase, use hierarchical numbering.
+    - Keep tasks completable in one session.
+  apply:
+    guidelines:
+      - Follow existing backend service patterns in app/services/.
+      - Register new models in app/models/__init__.py and use Base from app.core.database.
+      - Add FastAPI routes in app/api/routes.py with existing ProjectRegistry style.
+      - Keep frontend components under frontend/src/qa-oracle/.
+    tdd: false
+    test_command: ""
+  verify:
+    test_command: ""
+    build_command: ""
+    coverage_threshold: 0
+  archive:
+    - Warn before merging destructive deltas.
+
+testing:
+  strict_tdd: false
+  detected: 2026-09-01
+  projects:
+    - path: backend
+      stack: Python 3.12 / FastAPI / SQLAlchemy / SQLite
+      test_command: python -m pytest -q
+      test_framework: pytest
+    - path: frontend
+      stack: React 18 / TypeScript 5.5 / Vite
+      test_command: "—"
+      test_framework: "—"
+  layers:
+    - path: backend
+      unit: true
+      unit_tool: pytest
+      integration: true
+      integration_tool: pytest + httpx + FastAPI TestClient
+      e2e: false
+      e2e_tool: "—"
+    - path: frontend
+      unit: false
+      unit_tool: "—"
+      integration: false
+      integration_tool: "—"
+      e2e: false
+      e2e_tool: "—"
+  coverage:
+    - path: backend
+      available: false
+      command: "—"
+    - path: frontend
+      available: false
+      command: "—"
+  quality:
+    - path: backend
+      linter: false
+      linter_command: "—"
+      type_checker: false
+      type_checker_command: "—"
+      formatter: false
+      formatter_command: "—"
+    - path: frontend
+      linter: false
+      linter_command: "—"
+      type_checker: true
+      type_checker_command: npm run build (runs tsc)
+      formatter: false
+      formatter_command: "—"

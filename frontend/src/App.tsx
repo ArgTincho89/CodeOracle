@@ -20,6 +20,7 @@ import {
   type Analysis,
   type Comparison,
   type Features,
+  type RiskDimension,
   type ScannerRun,
   type SyncStatus,
 } from './api';
@@ -39,9 +40,16 @@ type EdgeItem = {
 
 type RiskSummary = {
   risk_score: number;
-  internal_risk: number;
-  external_risk: number;
-  summary: string;
+  risk_category: string;
+  cold_start: boolean;
+  confidence: number;
+  data_completeness: number;
+  dimensions: {
+    security_risk: RiskDimension;
+    regression_risk: RiskDimension;
+    test_impact_risk: RiskDimension;
+    dependency_risk: RiskDimension;
+  };
 };
 
 type ProjectEntry = {
@@ -216,7 +224,21 @@ const saveProject = async () => {
       setEdges(graph.status === 'fulfilled' ? graph.value.edges : []);
       setAnalysis(nextAnalysis.status === 'fulfilled' ? nextAnalysis.value : null);
       setFeatures(nextFeatures.status === 'fulfilled' ? nextFeatures.value : null);
-      setRisk(nextRisk.status === 'fulfilled' ? { risk_score: nextRisk.value.risk_score, internal_risk: 0, external_risk: 0, summary: nextRisk.value.risk_category } : null);
+      setRisk(nextRisk.status === 'fulfilled'
+        ? {
+            risk_score: nextRisk.value.risk_score,
+            risk_category: nextRisk.value.risk_category,
+            cold_start: nextRisk.value.cold_start ?? false,
+            confidence: nextRisk.value.confidence ?? 1,
+            data_completeness: nextRisk.value.data_completeness ?? 0,
+            dimensions: nextRisk.value.dimensions ?? {
+              security_risk: { score: null, category: 'unavailable', factors: [], evidence: [] },
+              regression_risk: { score: null, category: 'unavailable', factors: [], evidence: [] },
+              test_impact_risk: { score: null, category: 'unavailable', factors: [], evidence: [] },
+              dependency_risk: { score: null, category: 'unavailable', factors: [], evidence: [] },
+            },
+          }
+        : null);
       setScannerRuns(scanners.status === 'fulfilled' ? scanners.value.runs : []);
     } finally {
       if (id === requestId.current) setLoading(false);
@@ -631,16 +653,66 @@ const saveProject = async () => {
         <div className="summary-card">
           <span>Risk score</span>
           <strong>{risk ? `${risk.risk_score.toFixed(0)}%` : '—'}</strong>
+          {risk?.cold_start && <small className="cold-start-badge">Cold start</small>}
         </div>
         <div className="summary-card">
           <span>Dependencias externas</span>
           <strong>{externalDeps.length}</strong>
         </div>
         <div className="summary-card">
-          <span>Causa principal</span>
-          <strong>{risk?.summary ?? '—'}</strong>
+          <span>Categoría</span>
+          <strong>{risk?.risk_category ?? '—'}</strong>
+        </div>
+        <div className="summary-card">
+          <span>Confianza</span>
+          <strong>{risk ? `${(risk.confidence * 100).toFixed(0)}%` : '—'}</strong>
         </div>
       </section>
+
+      {risk && (
+        <section className="risk-dimensions-section">
+          <h3>Desglose del riesgo por dimensión</h3>
+          <div className="risk-dimensions-grid">
+            {([
+              ['security_risk', 'Seguridad', 'Defectos de seguridad confirmados'],
+              ['regression_risk', 'Regresión', 'Churn, alcance de archivos, complejidad, frecuencia de cambios y defectos'],
+              ['test_impact_risk', 'Impacto en tests', 'Cobertura y afectación de tests'],
+              ['dependency_risk', 'Dependencias', 'Proximidad a dependencias externas y fan-out'],
+            ] as const).map(([key, label, description]) => {
+              const dim = risk.dimensions[key];
+              const score = dim?.score;
+              const category = dim?.category ?? 'unavailable';
+              const barColor = category === 'high' ? '#ff5a5f' : category === 'medium' ? '#ff9f43' : category === 'low' ? '#4ecdc4' : '#64748b';
+              return (
+                <div key={key} className={`risk-dimension-card ${category}`}>
+                  <div className="risk-dim-header">
+                    <strong>{label}</strong>
+                    <span className={`risk-dim-category ${category}`}>{category}</span>
+                  </div>
+                  <div className="risk-dim-bar-track">
+                    <div className="risk-dim-bar-fill" style={{ width: score != null ? `${score}%` : '0%', backgroundColor: barColor }} />
+                  </div>
+                  <span className="risk-dim-score">{score != null ? `${score.toFixed(0)}%` : 'N/A'}</span>
+                  <p className="risk-dim-description">{description}</p>
+                  {dim?.factors?.length ? (
+                    <ul className="risk-dim-factors">
+                      {dim.factors.map((f, i) => <li key={i}>{f}</li>)}
+                    </ul>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          {risk.cold_start && (
+            <div className="cold-start-notice">
+              <strong>Inicio en frío</strong>: No hay suficiente historial de features ni defectos confirmados para una evaluación confiable. Los scores son estimaciones iniciales que mejorarán con más datos.
+            </div>
+          )}
+          <p className="risk-data-note">
+            Completitud de datos: {(risk.data_completeness * 100).toFixed(0)}% · Confianza: {(risk.confidence * 100).toFixed(0)}%
+          </p>
+        </section>
+      )}
 
       <section className="graph-panel">
         <div className="panel-header graph-panel-header">
@@ -722,21 +794,26 @@ const saveProject = async () => {
                 <div className="loading-box">No hay datos de grafo para este repositorio.</div>
                ) : (
                  <Suspense fallback={<div className="loading-box" role="status" aria-live="polite">Loading 3D graph...</div>}>
-                   <ForceGraph3D<GraphNode, GraphLink>
-                     ref={graphRef}
-                     graphData={graphData}
-                     backgroundColor="#0c1220"
-                     nodeLabel={(node) => `${node.label}\nStatus: ${statusLabels[node.status]}\nRisk: ${node.risk}%`}
-                     linkLabel={(link) => `${link.source} -> ${link.target}\nStatus: ${statusLabels[link.status]}`}
-                     nodeRelSize={7}
-                     nodeColor={(node) => statusColors[node.status]}
-                     linkColor={(link) => link.status === 'impacted' ? statusColors.impacted : link.color}
-                     linkWidth={(link) => 0.6 + link.value * 0.8}
-                     linkDirectionalParticles={2}
-                     linkDirectionalParticleSpeed={0.003}
-                     linkDirectionalParticleWidth={1.2}
-                     d3VelocityDecay={0.25}
-                     onNodeClick={(node) => setSelectedNode(node)}
+                    <ForceGraph3D<GraphNode, GraphLink>
+                      ref={graphRef}
+                      graphData={graphData}
+                      backgroundColor="#0c1220"
+                      nodeLabel={(node) => `${node.label}\nStatus: ${statusLabels[node.status]}\nRisk: ${node.risk}%`}
+                      linkLabel={(link) => {
+                        const src = typeof link.source === 'object' ? (link.source as GraphNode).id : String(link.source);
+                        const tgt = typeof link.target === 'object' ? (link.target as GraphNode).id : String(link.target);
+                        return `${src} → ${tgt}\nStatus: ${statusLabels[link.status]}`;
+                      }}
+                      nodeRelSize={7}
+                      nodeColor={(node) => statusColors[node.status]}
+                      linkColor={(link) => link.status === 'impacted' ? statusColors.impacted : link.color}
+                      linkWidth={(link) => 0.6 + link.value * 0.8}
+                      linkOpacity={0.8}
+                      linkDirectionalParticles={2}
+                      linkDirectionalParticleSpeed={0.003}
+                      linkDirectionalParticleWidth={1.2}
+                      d3VelocityDecay={0.25}
+                      onNodeClick={(node) => setSelectedNode(node)}
                      onNodeDragEnd={(node) => {
                        node.fx = node.x;
                        node.fy = node.y;

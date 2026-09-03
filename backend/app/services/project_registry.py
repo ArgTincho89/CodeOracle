@@ -4,14 +4,14 @@ import json
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Type
 from uuid import uuid4
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
-from app.core.database import Base, _migrate_graph_columns, _migrate_profile_columns
+from app.core.database import Base, _migrate_graph_columns, _migrate_profile_columns, _migrate_qa_oracle_tables
 from app.models import history  # noqa: F401
 from app.services.history_service import HistoryService
 from app.services.analysis_service import AnalysisService
@@ -38,7 +38,28 @@ class ProjectRegistry:
         Base.metadata.create_all(bind=self.db_engine)
         _migrate_graph_columns(self.db_engine)
         _migrate_profile_columns(self.db_engine)
+        _migrate_qa_oracle_tables(self.db_engine)
         self.session_factory = sessionmaker(bind=self.db_engine, autocommit=False, autoflush=False)
+        self._services: dict[str, Any] = {}
+
+    def register_service(self, service_name: str, service_class: Type, *args: Any, **kwargs: Any) -> None:
+        """Register a service for lazy instantiation.
+
+        The first call to ``get_service`` creates and caches the instance.
+        """
+        self._services[service_name] = (service_class, args, kwargs)
+
+    def get_service(self, service_name: str) -> Any:
+        """Return a cached service instance, creating it on first access."""
+        entry = self._services.get(service_name)
+        if entry is None:
+            raise KeyError(f"Service '{service_name}' is not registered")
+        if isinstance(entry, tuple):
+            service_class, args, kwargs = entry
+            instance = service_class(*args, **kwargs)
+            self._services[service_name] = instance
+            return instance
+        return entry
 
     def list_projects(self) -> list[dict[str, Any]]:
         projects = self._read_registry()

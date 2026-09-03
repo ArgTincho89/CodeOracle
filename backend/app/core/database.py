@@ -22,6 +22,7 @@ def initialize_database() -> None:
     Base.metadata.create_all(bind=engine)
     _migrate_graph_columns(engine)
     _migrate_profile_columns(engine)
+    _migrate_qa_oracle_tables(engine)
 
 
 def _migrate_graph_columns(database_engine=engine) -> None:
@@ -54,6 +55,41 @@ def _migrate_profile_columns(database_engine=engine) -> None:
             for name, definition in additions:
                 if name not in existing:
                     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {definition}"))
+
+
+def _migrate_qa_oracle_tables(database_engine=engine) -> None:
+    """Recreate QA Oracle tables when an incompatible pre-release schema is present.
+
+    The feature is still pre-release, so dropping and recreating is safer than
+    attempting a complex SQLite column migration for the old broken schema.
+    """
+    inspector = inspect(database_engine)
+    tables = inspector.get_table_names()
+    if "branch_impact_analyses" not in tables:
+        return
+
+    expected_columns = {
+        "status",
+        "is_bug_fix",
+        "is_bug_fix_manual",
+        "error_message",
+        "computed_at",
+        "cached_until",
+    }
+    existing = {column["name"] for column in inspector.get_columns("branch_impact_analyses")}
+    if expected_columns.issubset(existing):
+        return
+
+    qa_oracle_tables = [
+        "test_recommendations",
+        "impact_nodes",
+        "symbol_changes",
+        "branch_impact_analyses",
+    ]
+    with database_engine.begin() as connection:
+        for table in qa_oracle_tables:
+            if table in tables:
+                connection.execute(text(f"DROP TABLE IF EXISTS {table}"))
 
 
 def get_db_session():

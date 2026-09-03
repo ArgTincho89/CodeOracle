@@ -1,0 +1,140 @@
+"""QA Oracle dependency-injection container.
+
+The ``ServiceContainer`` wires together all Phase 1-4 services and exposes them
+through a lazy, singleton registry.  It is created at application startup and
+stored in ``app.state.service_container``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.services.graph_builder import GraphBuilder
+from app.services.project_registry import ProjectRegistry
+from app.services.qa_oracle_services import (
+    BFSTraversalEngine,
+    BugFixDetectorService,
+    CacheManager,
+    ConfidenceScorerService,
+    ContractChangeService,
+    DefectHistoryService,
+    DeprecationDetectorService,
+    EnvironmentComparisonService,
+    ExternalAPIChangeDetectorService,
+    GitDifferService,
+    ImpactAnalysisService,
+    MarkdownExporterService,
+    RiskAssessmentScorerService,
+    SymbolChangeDetector,
+    SymbolExtractorService,
+    TestRecommendationService,
+)
+
+
+class ServiceContainer:
+    """Lazy DI container for QA Oracle services.
+
+    Parameters
+    ----------
+    session:
+        A SQLAlchemy ``Session`` instance or a ``sessionmaker`` used to create
+        one.  Passing a session factory is preferred for long-lived containers
+        because services that need persistence can request fresh sessions.
+    graph_builder:
+        The shared ``GraphBuilder`` instance used to traverse dependency graphs.
+    """
+
+    def __init__(
+        self,
+        session: Session | sessionmaker[Any],
+        graph_builder: GraphBuilder,
+        project_registry: ProjectRegistry | None = None,
+    ) -> None:
+        self._session_factory: Callable[[], Session] = (
+            session if callable(session) else lambda: session
+        )
+        self.session = self._session_factory()
+        self.graph_builder = graph_builder
+        self.project_registry = project_registry
+        self._services: dict[str, Any] = {}
+        self._factories: dict[str, Callable[[], Any]] = {}
+
+    def register_service(self, service_name: str, factory: Callable[[], Any]) -> None:
+        """Register a service factory under ``service_name``.
+
+        The factory is not invoked until the first call to ``get_service``.
+        """
+        self._factories[service_name] = factory
+
+    def get_service(self, service_name: str) -> Any:
+        """Return the registered service instance, creating it if necessary.
+
+        Services are cached as singletons inside this container.
+        """
+        if service_name not in self._services:
+            factory = self._factories.get(service_name)
+            if factory is None:
+                raise KeyError(f"Service '{service_name}' is not registered")
+            self._services[service_name] = factory()
+        return self._services[service_name]
+
+    def register_phase_1_services(self) -> None:
+        """Register GitDiffer, SymbolExtractor, BFS, CacheManager, ImpactAnalysis."""
+        self.register_service("GitDifferService", lambda: GitDifferService(self.project_registry))
+        self.register_service("SymbolExtractorService", lambda: SymbolExtractorService())
+        self.register_service(
+            "SymbolChangeDetector",
+            lambda: SymbolChangeDetector(self.get_service("SymbolExtractorService")),
+        )
+        self.register_service("BFSTraversalEngine", lambda: BFSTraversalEngine(self.graph_builder))
+        self.register_service("CacheManager", lambda: CacheManager(self.session))
+        self.register_service(
+            "ImpactAnalysisService",
+            lambda: ImpactAnalysisService(self.session, self.graph_builder),
+        )
+
+    def register_phase_2_services(self) -> None:
+        """Register ContractChange, DeprecationDetector, ExternalAPIChangeDetector."""
+        self.register_service(
+            "ContractChangeService",
+            lambda: ContractChangeService(self.get_service("SymbolExtractorService")),
+        )
+        self.register_service("DeprecationDetectorService", lambda: DeprecationDetectorService())
+        self.register_service(
+            "ExternalAPIChangeDetectorService",
+            lambda: ExternalAPIChangeDetectorService(),
+        )
+
+    def register_phase_3_services(self) -> None:
+        """Register ConfidenceScorer, BugFixDetector, DefectHistory, TestRecommendation, MarkdownExporter."""
+        self.register_service("ConfidenceScorerService", lambda: ConfidenceScorerService())
+        self.register_service("BugFixDetectorService", lambda: BugFixDetectorService())
+        self.register_service("DefectHistoryService", lambda: DefectHistoryService(self.session))
+        self.register_service(
+            "TestRecommendationService",
+            lambda: TestRecommendationService(
+                self.get_service("ConfidenceScorerService"),
+                self.get_service("BugFixDetectorService"),
+                self.get_service("DefectHistoryService"),
+                self.get_service("ImpactAnalysisService"),
+            ),
+        )
+        self.register_service("MarkdownExporterService", lambda: MarkdownExporterService())
+
+    def register_phase_4_services(self) -> None:
+        """Register EnvironmentComparison and RiskAssessmentScorer."""
+        self.register_service("EnvironmentComparisonService", lambda: EnvironmentComparisonService())
+        self.register_service("RiskAssessmentScorerService", lambda: RiskAssessmentScorerService())
+
+    def register_all_services(self) -> None:
+        """Register every QA Oracle service in dependency order."""
+        self.register_phase_1_services()
+        self.register_phase_2_services()
+        self.register_phase_3_services()
+        self.register_phase_4_services()
+
+    def list_services(self) -> list[str]:
+        """Return the names of all registered services."""
+        return list(self._factories.keys())

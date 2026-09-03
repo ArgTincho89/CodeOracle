@@ -380,3 +380,164 @@ class DefectCandidateListResponse(BaseModel):
     project_id: str
     candidates: list[DefectCandidateResponse]
     diagnostics: list[dict[str, object]] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# QA Oracle schemas (Phases 0-5)
+# ---------------------------------------------------------------------------
+
+
+class ImpactAnalysisRequest(BaseModel):
+    branch: str = Field(min_length=1, max_length=255)
+    baseline: str = Field(default="main", min_length=1, max_length=255)
+    depth: int = Field(default=5, ge=1, le=10)
+    page_size: int = Field(default=100, ge=10, le=500)
+    page: int = Field(default=1, ge=1)
+
+
+class TestRecommendationsRequest(BaseModel):
+    baseline: str = Field(default="main", min_length=1, max_length=255)
+    confidence_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    include_regression: bool = True
+    include_external: bool = True
+
+
+class EnvironmentComparisonRequest(BaseModel):
+    from_env: str = Field(min_length=1, max_length=50)
+    to_env: str = Field(min_length=1, max_length=50)
+    baseline: str | None = Field(default=None, min_length=1, max_length=255)
+    include_test_recs: bool = True
+
+
+class MarkBugFixRequest(BaseModel):
+    is_bug_fix: bool
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class PaginationSchema(BaseModel):
+    page: int
+    page_size: int
+    total: int
+    total_pages: int
+    has_next: bool
+
+
+class SymbolChangeResponse(BaseModel):
+    id: int
+    symbol_name: str
+    symbol_type: str | None
+    language: str | None
+    file_path: str
+    change_type: str
+    old_signature: str | None
+    new_signature: str | None
+
+
+class ImpactNodeResponse(BaseModel):
+    source_symbol_name: str
+    target_symbol_name: str
+    target_file_path: str | None
+    distance: int
+    confidence: float
+    call_frequency: str | None
+    call_count: int
+
+
+class ChangedSymbolDetailResponse(BaseModel):
+    symbol: SymbolChangeResponse
+    impact: list[ImpactNodeResponse]
+    pagination: PaginationSchema
+
+
+class ImpactAnalysisSummary(BaseModel):
+    changed_files: int = 0
+    changed_symbols: int = 0
+    changed_external_calls: int = 0
+    total_impacted_within_depth: int = 0
+    depth_breakdown: dict[str, int] = Field(default_factory=dict)
+
+
+class ImpactAnalysisResponse(BaseModel):
+    id: str
+    project_id: str
+    branch: str
+    baseline: str
+    status: str
+    computed_at: datetime | None
+    analysis: ImpactAnalysisSummary
+    changed_symbols: list[ChangedSymbolDetailResponse]
+    pagination: PaginationSchema
+    polling_url: str | None = None
+
+
+class TestRecommendationResponse(BaseModel):
+    priority: int
+    test_type: str
+    function_name: str
+    file_path: str | None
+    language: str | None
+    confidence: float
+    reason: str | None
+    distance: int | None
+    call_frequency: str | None
+    test_scenarios: list[str] = Field(default_factory=list)
+    estimated_effort_minutes: int | None
+    external_service: str | None
+
+
+class BugFixDetection(BaseModel):
+    auto_detected: bool
+    method: str
+    keywords_found: list[str] = Field(default_factory=list)
+    manual_override: bool = False
+
+
+class TestRecommendationsSummary(BaseModel):
+    total_recommendations: int = 0
+    by_type: dict[str, int] = Field(default_factory=dict)
+    total_estimated_effort_minutes: int = 0
+    critical_path: list[str] = Field(default_factory=list)
+    risk_summary: str | None = None
+
+
+class TestRecommendationsResponse(BaseModel):
+    id: str
+    project_id: str
+    branch: str
+    branch_type: str
+    is_bug_fix: bool
+    bug_fix_detection: BugFixDetection
+    analysis_id: str
+    test_plan: list[TestRecommendationResponse]
+    summary: TestRecommendationsSummary
+    markdown: str
+
+
+class EnvironmentComparisonDelta(BaseModel):
+    new_in_target_env: list[dict[str, object]] = Field(default_factory=list)
+    removed_in_target_env: list[dict[str, object]] = Field(default_factory=list)
+    common: list[dict[str, object]] = Field(default_factory=list)
+
+
+class EnvironmentComparisonSummary(BaseModel):
+    from_environment: str
+    to_environment: str
+    from_branch: str
+    to_branch: str
+    delta: dict[str, object]
+    risk_assessment: dict[str, object]
+    summary: dict[str, object]
+
+
+class EnvironmentComparisonResponse(BaseModel):
+    id: str
+    project_id: str
+    comparison: EnvironmentComparisonSummary
+    merged_test_recommendations: dict[str, object]
+    environment_delta: EnvironmentComparisonDelta
+
+
+class ErrorResponse(BaseModel):
+    error_code: str
+    message: str
+    details: dict[str, object] | None = None

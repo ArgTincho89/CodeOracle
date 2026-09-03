@@ -4,11 +4,12 @@ import json
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.services.graph_builder import GraphBuilder
 from app.services.project_registry import ProjectRegistry
 from app.services.repository_indexer import RepositoryIndexer
+from app.services.service_container import ServiceContainer
 from app.schemas import (
     ProjectHistoryResponse,
     ProjectListResponse,
@@ -46,6 +47,16 @@ def _authorized_repo_path(repo_path: str) -> str:
     if not any(candidate == root or root in candidate.parents for root in roots):
         raise ValueError("Repository path is outside configured allowed roots. Configure CODEORACLE_ALLOWED_REPOSITORY_ROOTS.")
     return str(candidate)
+
+
+def get_service_container(request: Request) -> ServiceContainer:
+    """Return the QA Oracle DI container stored on the application state.
+
+    The container is created and populated at app startup (see ``app.main``).
+    Phase 1-5 endpoints receive it via ``Depends`` to resolve their services.
+    """
+    return request.app.state.service_container
+
 
 router = APIRouter()
 

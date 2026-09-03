@@ -7,6 +7,13 @@ from app.models.risk import RiskAssessmentRecord
 from app.models.profiles import AnalysisProfile
 from app.models.scanner import ScannerFinding, ScannerRun
 from app.models.evaluation import EvaluationReportRecord
+from app.models.qa_oracle import (
+    BranchImpactAnalysis,
+    DefectHistoryPerFunction,
+    ImpactNode,
+    SymbolChange,
+    TestRecommendation,
+)
 
 __all__ = [
     "ChangedFileRecord",
@@ -31,4 +38,9 @@ __all__ = [
     "ScannerRun",
     "ScannerFinding",
     "EvaluationReportRecord",
+    "BranchImpactAnalysis",
+    "SymbolChange",
+    "ImpactNode",
+    "TestRecommendation",
+    "DefectHistoryPerFunction",
 ]

@@ -4,7 +4,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router as api_router
-from app.core.database import initialize_database
+from app.core.database import SessionLocal, initialize_database
+from app.services.graph_builder import GraphBuilder
+from app.services.service_container import ServiceContainer
 from app.config import settings
 
 initialize_database()
@@ -22,6 +24,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+container = ServiceContainer(SessionLocal, GraphBuilder())
+container.register_all_services()
+app.state.service_container = container
 
 app.include_router(api_router, prefix="/api")
 
