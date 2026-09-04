@@ -8,7 +8,6 @@ repository path.
 
 from __future__ import annotations
 
-import subprocess
 from collections import namedtuple
 from pathlib import Path
 from typing import Any

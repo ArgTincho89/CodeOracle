@@ -1,15 +1,32 @@
 change: qa-oracle-code-impact-analysis
-phase: init
+phase: apply
 artifact_store: openspec
 delivery_strategy: auto-chain
 review_budget_lines: 400
 artifacts:
   proposal: true
-  specs: false
-  design: false
-  tasks: false
+  specs: true
+  design: true
+  tasks: true
   verify_report: false
 tasks_progress:
-  completed: []
-  pending: []
-last_updated: 2026-09-01
+  completed:
+    - "0.1"
+    - "0.2"
+    - "0.3"
+    - "0.4"
+    - "1.1"
+    - "1.2"
+    - "1.3"
+    - "1.4"
+    - "1.5"
+  pending:
+    - "1.5a"
+    - "1.6"
+    - "1.7"
+    - "1.8"
+    - "1.9"
+    - "1.10"
+    - "1.11"
+    - "1.12"
+last_updated: 2026-09-04

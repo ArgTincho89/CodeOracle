@@ -172,3 +172,43 @@ def test_cascade_deletes_child_records(sqlite_session_factory):
 
         assert session.get(SymbolChange, symbol.id) is None
         assert session.get(ImpactNode, node.id) is None
+
+
+def _as_aware(value: datetime) -> datetime:
+    # SQLite has no tz-aware storage; normalize round-tripped values to UTC.
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def test_timestamps_are_generated_per_row_not_frozen_at_import(sqlite_session_factory):
+    factory = sqlite_session_factory
+    before = datetime.now(timezone.utc)
+
+    with factory() as session:
+        analysis = BranchImpactAnalysis(
+            project_id="proj-1", branch="feature/x", status="pending"
+        )
+        session.add(analysis)
+        session.flush()
+
+        # A frozen import-time default would predate `before`.
+        assert _as_aware(analysis.created_at) >= before
+        assert _as_aware(analysis.updated_at) >= before
+
+        analysis.status = "completed"
+        session.flush()
+
+        # onupdate must also be a per-write callable, not an import-time constant.
+        assert _as_aware(analysis.updated_at) >= before
+
+
+def test_symbol_change_removed_vocabulary_is_a_signature_change():
+    removed = SymbolChange(
+        analysis_id=1,
+        project_id="proj-1",
+        branch="feature/x",
+        symbol_name="gone_func",
+        file_path="a.py",
+        change_type="removed",
+        old_signature="def gone_func() -> int",
+    )
+    assert removed.is_signature_change() is True

@@ -428,7 +428,7 @@ class SymbolChangeResponse(BaseModel):
     symbol_type: str | None
     language: str | None
     file_path: str
-    change_type: str
+    change_type: Literal["added", "modified", "removed"]
     old_signature: str | None
     new_signature: str | None
 

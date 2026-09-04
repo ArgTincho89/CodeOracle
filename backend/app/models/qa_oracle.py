@@ -26,6 +26,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 
+def _utcnow() -> datetime:
+    """Current UTC time, evaluated per row (not frozen at import)."""
+    return datetime.now(timezone.utc)
+
+
 class BranchImpactAnalysis(Base):
     """Cache for branch impact analysis results (Phase 1)."""
 
@@ -53,13 +58,13 @@ class BranchImpactAnalysis(Base):
         DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=datetime.now(timezone.utc)
+        DateTime(timezone=True), nullable=False, default=_utcnow
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=datetime.now(timezone.utc),
-        onupdate=datetime.now(timezone.utc),
+        default=_utcnow,
+        onupdate=_utcnow,
     )
 
     symbol_changes: Mapped[list[SymbolChange]] = relationship(
@@ -137,18 +142,18 @@ class SymbolChange(Base):
     file_path: Mapped[str] = mapped_column(String(512), nullable=False)
     change_type: Mapped[str] = mapped_column(
         String(20), nullable=False
-    )  # added, modified, deleted
+    )  # added, modified, removed
     old_signature: Mapped[str | None] = mapped_column(Text, nullable=True)
     new_signature: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=datetime.now(timezone.utc)
+        DateTime(timezone=True), nullable=False, default=_utcnow
     )
 
     analysis: Mapped[BranchImpactAnalysis] = relationship(back_populates="symbol_changes")
 
     def is_signature_change(self) -> bool:
         """Return True when the symbol's public signature differs between versions."""
-        if self.change_type == "deleted" or self.change_type == "added":
+        if self.change_type in ("removed", "added"):
             return True
         return self.old_signature != self.new_signature
 
@@ -197,7 +202,7 @@ class ImpactNode(Base):
     call_frequency: Mapped[str | None] = mapped_column(String(50), nullable=True)
     call_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=datetime.now(timezone.utc)
+        DateTime(timezone=True), nullable=False, default=_utcnow
     )
 
     analysis: Mapped[BranchImpactAnalysis] = relationship(back_populates="impact_nodes")
@@ -247,7 +252,7 @@ class TestRecommendation(Base):
     estimated_effort_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     external_service: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=datetime.now(timezone.utc)
+        DateTime(timezone=True), nullable=False, default=_utcnow
     )
 
     analysis: Mapped[BranchImpactAnalysis] = relationship(
@@ -316,13 +321,13 @@ class DefectHistoryPerFunction(Base):
     )
     bug_dates: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=datetime.now(timezone.utc)
+        DateTime(timezone=True), nullable=False, default=_utcnow
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=datetime.now(timezone.utc),
-        onupdate=datetime.now(timezone.utc),
+        default=_utcnow,
+        onupdate=_utcnow,
     )
 
     def increment_bug_count(self) -> None:

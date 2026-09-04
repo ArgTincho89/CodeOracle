@@ -3,7 +3,8 @@
 ## Work Units Completed
 
 - **Unit 1-3** (see git history / prior progress): Phase 0 (Tasks 0.1-0.4), Phase 1 base utilities (Task 1.4 Confidence Calculator, Task 1.1 Git Differ Service).
-- **Unit 4 (this batch)**: Phase 1 — Symbol Extractor Service (Task 1.2) + Symbol Change Detector (Task 1.3).
+- **Unit 4**: Phase 1 — Symbol Extractor Service (Task 1.2) + Symbol Change Detector (Task 1.3).
+- **Unit 5 (this batch)**: post-review fixes (timestamp defaults, `removed`/`deleted` vocab, doc sync) + Phase 1 — BFS Traversal Engine (Task 1.5) + new follow-up Task 1.5a (call-site extraction, not started).
 
 ## Mode
 
@@ -93,6 +94,8 @@ Not applicable — strict_tdd is false for this project.
 - **Task 1.2 constructor**: The task stated `__init__(analysis_service: AnalysisService)`. I instead accept an optional reusable parser object (default `None`) and rely on `tree_sitter_languages` directly, which is exactly the infrastructure `AnalysisService`/`TreeSitterParser` uses. This keeps `SymbolExtractorService` stateless and DI-friendly (matches the existing no-arg stub in `qa_oracle_services.py`), avoids pulling the whole heavy `AnalysisService` session dependency, and still honors the design intent of reusing existing tree-sitter parsers.
 - **Signature canonical form**: The spec's example `javascript:createOrder(...): Promise<Order>` uses `:` before the return type for JS/TS but ` -> ` for Python. I preserved this language-appropriate convention: Python uses ` -> ReturnType`, JS/TS uses `: ReturnType`, Java uses `access RetType name(params)`. Signature comparison (Task 1.3) is per-language string equality, so consistency within a language is what matters, which holds.
 - **Java extraction**: `throws` clause is parsed but not currently appended to the signature (the Java tests only check class/method/interface presence). Flagging as a noted gap; Phase 2 exception analysis can add it without changing the interface.
+- **Task 0.1 — no Alembic**: The task text specifies Alembic migrations (`alembic/versions/001_*.py`, `alembic upgrade head` / `downgrade` in the success criteria). This project has never used Alembic; schema is created with `Base.metadata.create_all()` plus incremental `_migrate_*` helpers in `app/core/database.py`. Task 0.1 was implemented that way for codebase consistency: the QA Oracle tables are created via `create_all`, and `_migrate_qa_oracle_tables()` drops/recreates the four cache tables when a pre-release schema is detected. Consequence: the literal Alembic-based success criteria of Task 0.1 are not met and cannot be verified as written. If Alembic is later adopted project-wide, these tables come along for free via their ORM models.
+- **Vocabulary — "removed" not "deleted"**: `SymbolChangeDetector` and `tasks.md` use `change_type` value `removed`; an earlier draft of `SymbolChange` used `deleted`. Standardized on `removed` across model (`is_signature_change`), the `SymbolChangeResponse` schema (now `Literal["added", "modified", "removed"]`), and the service.
 - No other deviations.
 
 ## Issues Found
@@ -102,13 +105,58 @@ Not applicable — strict_tdd is false for this project.
 - `tree_sitter` and `tree-sitter-languages` are already pinned in `backend/requirements.txt` (`tree_sitter==0.21.3`, `tree-sitter-languages==1.10.2`), so no requirements change was needed this batch. (Contrast with `gitpython` from Unit 3, which remains unpinned — see prior progress.)
 - Reused `Symbol` namedtuple from extractor in the change detector instead of a separate duplicate type, keeping signatures consistent across the two services.
 
+## Task 1.5 Implementation Notes (Unit 5)
+
+- `BFSTraversalEngine` created in `backend/app/services/bfs_traversal_engine_service.py`.
+- `compute_impact_closure(changed_functions, dependency_graph, depth_limit=5) -> ImpactAnalysis`.
+- `ImpactAnalysis = namedtuple(changed_symbols, impacted_nodes, statistics)`;
+  `ImpactNode = namedtuple(source_symbol, target_symbol, distance, confidence, call_frequency)`.
+- Graph-source agnostic input: reverse adjacency mapping `{callee: [caller|(caller, edge_data)]}`,
+  a `GraphSnapshot`-like object with `.edges`, or a plain edge iterable. Forward edges are
+  reverse-indexed for relations in `PROPAGATING_RELATIONS` (`calls`/`invokes`/`uses`/`references`);
+  structural relations (`defines`/`contains`/`imports`/`depends_on`) are not traversed.
+- Per-hop confidence via `ConfidenceCalculator.calculate_confidence(distance)` (cross-checked in tests).
+- Cycle-safe (per-origin `visited` set), self-loops skipped, edges back to the origin skipped,
+  shortest distance kept per `(source, target)`. `depth_limit < 0` raises `ValueError`.
+- Missing changed functions are logged (`logger.warning`) and reported in
+  `statistics.changed_symbols_missing`; traversal continues.
+- `statistics`: changed_symbols_total / _in_graph / _missing, impacted_symbols_total,
+  max_distance, nodes_visited, depth_limit, elapsed_seconds.
+- Tests: `backend/tests/test_bfs_traversal_engine_service.py` — 16 tests (chain, depth truncation,
+  confidence cross-check, cycle, self-loop, diamond shortest-path, missing symbol, multi-origin,
+  dedupe, edge-object input + relation filter, call_frequency from edge_data, snapshot-like object,
+  9,330-node fan-out perf < 2s → actual ~1 ms).
+
+## Deviations / Gaps (Unit 5)
+
+- **Blocked integration criterion**: Task 1.5's "integration test on CodeOracle's own dependency
+  graph" cannot pass — `GraphBuilder` emits no `calls` edges today. Filed as **Task 1.5a**
+  (call-site extraction in `tree_parser.py` + `calls` edges in `graph_builder.py`).
+- **Not wired into `ServiceContainer`**: the real `BFSTraversalEngine` is not registered; the
+  container still instantiates the `qa_oracle_services.py` stub (same state as Tasks 1.1–1.3).
+  Real wiring of all Phase 1 services is deferred to Task 1.9 (orchestrator).
+
+## Post-Review Fixes (Unit 5)
+
+- **Timestamp defaults**: all `datetime.now(timezone.utc)` column `default`/`onupdate` values in
+  `backend/app/models/qa_oracle.py` were called at import time (every row got the same frozen
+  timestamp). Replaced with a `_utcnow` callable. Regression test added in `test_qa_oracle_models.py`.
+- **`removed` vs `deleted`**: standardized `change_type` on `removed` across
+  `SymbolChange.is_signature_change()` (model), `SymbolChangeResponse.change_type`
+  (now `Literal["added", "modified", "removed"]`), matching `SymbolChangeDetector`/`tasks.md`.
+- **Doc sync**: `state.yaml` corrected (`phase: apply`, artifacts true, 8→now updated task lists);
+  Task 0.1 Alembic deviation recorded here and in `tasks.md`.
+- Removed unused `import subprocess` from `git_differ_service.py`.
+- Not addressed (tracked): `BranchImpactAnalysis.from_dict` drops `computed_at`/`cached_until`
+  (relevant to Task 1.7); `Test*`-prefixed non-test classes still emit pytest collection warnings.
+
 ## Remaining Tasks
 
-- Task 1.5: BFS Traversal Engine
+- Task 1.5a: Call-Site Extraction & Call Edges (NEW — unblocks 1.5 on real data)
 - Task 1.6: Pagination Engine
 - Task 1.7: Cache Manager
 - Task 1.8: Async Job Queue
-- Task 1.9: ImpactAnalysisService (Orchestrator)
+- Task 1.9: ImpactAnalysisService (Orchestrator) — also wires real Phase 1 services into the container
 - Task 1.10: API Endpoint (Impact Analysis)
 - Task 1.11: Unit + Integration Tests (Phase 1)
 - Task 1.12: Phase 1 Validation (Manual QA)
@@ -117,10 +165,15 @@ Not applicable — strict_tdd is false for this project.
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 4 — Phase 1 symbol extraction + change detection (Tasks 1.2 + 1.3)
-- Boundary: This PR slice contains only the two AST-analysis modules (tree-sitter symbol extraction + canonical-signature change detector) plus their unit tests and DI wiring. No BFS, pagination, cache, async, or orchestrator is included.
-- Estimated review budget impact: ~450 authored lines (2 service files + 2 test files + small wiring deltas in `qa_oracle_services.py`, `service_container.py`, `test_service_container.py`).
+- Current work unit: Unit 5 — post-review fixes + BFS Traversal Engine (Task 1.5) + Task 1.5a definition
+- Boundary: this slice adds `bfs_traversal_engine_service.py` + its tests, corrects the QA Oracle
+  ORM timestamp defaults + `change_type` vocabulary, and syncs SDD artifacts. No pagination, cache,
+  async, orchestrator, API endpoint, or call-site extraction.
+- Estimated review budget impact: ~340 authored lines (1 service + 1 test file + small model/schema
+  deltas + doc sync).
 
 ## Status
 
-8 / 45 tasks complete for the change. 0.1-0.4 done (Phase 0 complete); 1.1, 1.2, 1.3, 1.4 done (Phase 1 symbol analysis). Ready for next batch (Phase 1, Task 1.5 BFS Traversal Engine).
+10 / 46 tasks complete for the change (Task 1.5a added). Phase 0 complete (0.1–0.4);
+Phase 1 done: 1.1–1.4 (symbol analysis + base utils) + 1.5 (BFS engine, algorithm only).
+Full backend suite green. Next: Task 1.5a (call edges) or Task 1.6 (pagination).

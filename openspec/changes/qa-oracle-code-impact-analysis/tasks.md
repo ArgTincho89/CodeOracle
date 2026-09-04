@@ -81,6 +81,14 @@
 - ✅ Constraints enforced (unique, FK, check)
 - ✅ No rollback errors on `alembic downgrade`
 
+> **Implementation note (deviation)**: this project does not use Alembic. Schema
+> is created via `Base.metadata.create_all()` + incremental `_migrate_*` helpers
+> in `app/core/database.py`. Task 0.1 was implemented with that pattern:
+> `_migrate_qa_oracle_tables()` drops/recreates the four cache tables when a
+> pre-release schema is detected. The Alembic-specific criteria above are
+> superseded — verify instead that `create_all` produces the 5 tables with the
+> constraints/indexes declared on the ORM models. See `apply-progress.md`.
+
 **Estimated Effort**: 6 hours
 
 **Owner**: Backend lead
@@ -404,7 +412,7 @@
 
 ---
 
-- [ ] Task 1.5: BFS Traversal Engine
+- [x] Task 1.5: BFS Traversal Engine
 
 **Objective**: Implement breadth-first search to compute transitive impact closure.
 
@@ -449,9 +457,60 @@
 - ✅ Confidence scores correct (verified against Task 1.4)
 - ✅ Handles cycles, orphans, self-loops without crashes
 - ✅ Performance: <2 sec for 5k-node graph
-- ✅ Integration test passes on CodeOracle codebase
+- ⛔ Integration test passes on CodeOracle codebase — **blocked on Task 1.5a**
+
+> **Implementation note**: implemented in
+> `backend/app/services/bfs_traversal_engine_service.py` as a graph-source
+> agnostic algorithm (reverse adjacency mapping, `GraphSnapshot`-like object, or
+> edge iterable; propagating relations = `calls`/`invokes`/`uses`/`references`).
+> Confidence decay delegates to `ConfidenceCalculator` (Task 1.4). Cycles,
+> self-loops, orphans, depth truncation and a 9,330-node fan-out perf check are
+> covered by `backend/tests/test_bfs_traversal_engine_service.py` (16 tests).
+> The "integration on CodeOracle's own graph" criterion cannot pass yet: the
+> current `GraphBuilder` emits no function-call edges (only `contains` /
+> `defines` / `imports` / `depends_on`). See Task 1.5a. The engine is not yet
+> wired into `ServiceContainer` with the real class (still the stub, consistent
+> with Tasks 1.1–1.3); real wiring happens in Task 1.9.
 
 **Estimated Effort**: 16 hours
+
+**Owner**: Backend engineer (graph specialist)
+
+---
+
+- [ ] Task 1.5a: Call-Site Extraction & Call Edges (indexer)
+
+**Objective**: Give the dependency graph function→function call edges so impact
+analysis (Task 1.5 BFS) can run against real CodeOracle snapshots.
+
+**Why this exists**: Task 1.5's algorithm is complete, but `GraphBuilder` /
+`tree_parser.py` currently capture only symbol *definitions* and *imports* — no
+call sites. Without caller→callee edges, `compute_impact_closure` returns an
+empty closure on real data.
+
+**Details**:
+- Extend `backend/app/parsers/tree_parser.py`: for each parsed function body,
+  collect referenced call names (tree-sitter `call` / `call_expression` nodes
+  per language). Add `calls: list[str]` (or `(caller_symbol, callee_name)` pairs)
+  to `FileAnalysis`.
+- Extend `backend/app/services/graph_builder.py`: emit `relation="calls"` edges
+  between `function:<path>:<caller>` and the best-effort resolved
+  `function:<path>:<callee>` node (same-file first, then repo-wide unique name,
+  else drop or mark unresolved). Keep resolution conservative to limit false
+  edges.
+- Persist `calls` edges in the existing `graph_edges` table (no schema change;
+  `relation` is already free-form). Store call count in `edge_data`.
+- Decide + document how ambiguous / unresolved callees are handled.
+
+**Success Criteria**:
+- ✅ `calls` edges present in snapshots for a fixture repo with known call chains
+- ✅ `BFSTraversalEngine.compute_impact_closure` returns the expected closure on
+  that snapshot (re-enables the blocked Task 1.5 integration criterion)
+- ✅ Name-resolution false-edge rate acceptable on CodeOracle's own repo (manual
+  spot-check)
+- ✅ Existing graph tests still pass
+
+**Estimated Effort**: 16–24 hours
 
 **Owner**: Backend engineer (graph specialist)
 
