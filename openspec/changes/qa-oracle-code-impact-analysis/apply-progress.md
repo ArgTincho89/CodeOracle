@@ -10,7 +10,8 @@
 - **Unit 8**: Phase 1 — Call-Site Extraction & `calls` edges (Task 1.5a); unblocks the BFS integration criterion on real snapshots.
 - **Unit 9**: Phase 1 — Async Job Queue (Task 1.8) + shared `ImpactAnalysis` (de)serialization moved to the BFS module.
 - **Unit 10**: Phase 1 — ImpactAnalysisService orchestrator (Task 1.9) + real Phase 1 services wired into `ServiceContainer` + `GitDifferService.read_blob`.
-- **Unit 11 (this batch)**: Phase 1 — API endpoints (Task 1.10), Phase 1 test-suite consolidation (Task 1.11), QA report scaffold (Task 1.12 stays pending manual). **Phase 1 backend complete.**
+- **Unit 11**: Phase 1 — API endpoints (Task 1.10), Phase 1 test-suite consolidation (Task 1.11), QA report scaffold (Task 1.12 stays pending manual). **Phase 1 backend complete.**
+- **Unit 12 (this batch)**: **Phase 2 complete** — ContractChangeClassifier (2.1), DeprecationDetector (2.2), ExternalAPIChangeDetector (2.3), Phase 2 wired into `ImpactAnalysisService` response + container (2.4), Phase 2 tests (2.5).
 
 ## Mode
 
@@ -287,22 +288,54 @@ Not applicable — strict_tdd is false for this project.
   `docs/PHASE_1_QA_REPORT.md` (status: pending) with the method and the known call-resolution
   limitations. Task stays `[ ]`.
 
+## Phase 2 Implementation Notes (Unit 12)
+
+- **2.1 `ContractChangeClassifier`** (`contract_change_classifier_service.py`):
+  `classify_change(old_signature, new_signature, code_context="") -> {change_kind, reason, details}`.
+  Self-contained signature parser (`(params)` + `-> Ret` / `: Ret`; param `name: type = default`
+  for Python, `type name` for Java). Breaking = required param added / param removed / param type
+  changed / return type changed. Deprecation marker in `code_context` → `deprecated`. Unparseable
+  → `compatible` (conservative). Limitation: Java return type (before the name) is not parsed.
+- **2.2 `DeprecationDetector`** (`deprecation_detector_service.py`):
+  `detect_deprecation(function_code, docstring="") -> {is_deprecated, message, replacement}`.
+  Regex markers (`@deprecated`, `@Deprecated`, `# deprecated`, `// deprecated`, `# TODO: remove`,
+  `DeprecationWarning`, JSDoc). Replacement pulled from "use X" / "replaced by X" / "instead use X".
+- **2.3 `ExternalAPIChangeDetector`** (`external_api_change_detector_service.py`):
+  `detect_external_changes(old_code, new_code, old_functions, new_functions) -> [{service, method,
+  old_call, new_call, change_type}]`. Regex `<service>.<method>(<args>)` where `<service>` is a
+  known SDK root (stripe/boto3/redis/requests/github/...). Diffs by `(service, method)` →
+  `added` / `removed` / `params_changed` (arity or normalized args differ). `[]` on parse error.
+- **2.4 API enhancement**: `ImpactAnalysisService.__init__` gained optional `contract_classifier`
+  / `deprecation_detector` / `external_api_detector`. `_collect_symbol_changes` now also returns
+  per-file `(old, new)` content; `_phase2(...)` runs the three services and the response dict gains
+  `contract_analysis` / `deprecation_info` / `external_api_calls` (empty lists on a cache hit —
+  Phase 2 detail is not stored in the cached payload). Contract classification is called with an
+  empty `code_context` (deprecation is the detector's job). `ServiceContainer.register_phase_2_services`
+  now wires the real classes (keys unchanged: `ContractChangeService` / `DeprecationDetectorService`
+  / `ExternalAPIChangeDetectorService`); `_maybe(name)` helper added for optional deps.
+  `test_service_container.py` updated (real classes). `qa_oracle_services.py` Phase 2 stubs are
+  now unused by the container but kept for the remaining stub imports.
+- **2.5 tests**: `test_contract_change_classifier_service.py` (8), `test_deprecation_detector_service.py`
+  (6), `test_external_api_change_detector_service.py` (6), `test_impact_analysis_phase2.py` (1
+  end-to-end: real repo, `leaf() -> leaf(x)` breaking + `# deprecated: use helper2` +
+  `stripe.charge` gains a param). Coverage number still not machine-checked (no `pytest-cov`).
+
 ## Remaining Tasks
 
 - Task 1.12: Phase 1 Validation (Manual QA) — pending manual work
-- Phase 2 (5) · Phase 3 (9) · Phase 4 (4) · Phase 5 (8, React) · Phase 6 (3: docs/deploy/E2E)
+- Phase 3 (9) · Phase 4 (4) · Phase 5 (8, React) · Phase 6 (3: docs/deploy/E2E)
 
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 11 — Phase 1 API + test consolidation (Tasks 1.10–1.12)
-- Boundary: `routes.py` endpoints + `test_impact_analysis_api.py`, `read_blob` test,
-  `PHASE_1_QA_REPORT.md` scaffold, doc sync. No Phase 2+ work.
-- Estimated review budget impact: ~180 authored lines.
+- Current work unit: Unit 12 — Phase 2 (Contract & Deprecation Detection), Tasks 2.1–2.5
+- Boundary: 3 new services + Phase 2 wiring in `ImpactAnalysisService` / `ServiceContainer` +
+  4 test files + doc sync. No Phase 3+ work.
+- Estimated review budget impact: ~520 authored lines.
 
 ## Status
 
-17 / 46 tasks complete (1.10, 1.11 done; 1.12 pending manual). **Phase 1 backend is complete**:
-branch → changed symbols → transitive impact closure → paginated result, with cache, async job
-queue, `calls`-edge graph, HTTP endpoints, and the real services wired into `ServiceContainer`.
-Full backend suite green (~205 tests). Next: Phase 2 (Contract & Deprecation Detection).
+23 / 46 tasks complete (1.12 pending manual). **Phase 0, 1 and 2 backend complete.**
+Impact analysis returns transitive closure + contract classification + deprecation info +
+external-API-call changes. Full backend suite green (~230 tests).
+Next: Phase 3 (QA Test Recommendations + Learning Loop, 9 tasks).

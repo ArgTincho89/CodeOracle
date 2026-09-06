@@ -5,6 +5,9 @@ import pytest
 from app.services.async_job_queue_service import AsyncJobQueue
 from app.services.bfs_traversal_engine_service import BFSTraversalEngine
 from app.services.cache_manager_service import CacheManager
+from app.services.contract_change_classifier_service import ContractChangeClassifier
+from app.services.deprecation_detector_service import DeprecationDetector
+from app.services.external_api_change_detector_service import ExternalAPIChangeDetector
 from app.services.git_differ_service import GitDifferService
 from app.services.graph_builder import GraphBuilder
 from app.services.impact_analysis_service import ImpactAnalysisService
@@ -13,11 +16,8 @@ from app.services.symbol_extractor_service import SymbolExtractorService
 from app.services.qa_oracle_services import (
     BugFixDetectorService,
     ConfidenceScorerService,
-    ContractChangeService,
     DefectHistoryService,
-    DeprecationDetectorService,
     EnvironmentComparisonService,
-    ExternalAPIChangeDetectorService,
     MarkdownExporterService,
     RiskAssessmentScorerService,
     TestRecommendationService,
@@ -82,13 +82,13 @@ def test_get_service_returns_defined_instances(service_container: ServiceContain
     assert isinstance(async_queue, AsyncJobQueue)
 
     contract = service_container.get_service("ContractChangeService")
-    assert isinstance(contract, ContractChangeService)
+    assert isinstance(contract, ContractChangeClassifier)
 
     deprecation = service_container.get_service("DeprecationDetectorService")
-    assert isinstance(deprecation, DeprecationDetectorService)
+    assert isinstance(deprecation, DeprecationDetector)
 
     external = service_container.get_service("ExternalAPIChangeDetectorService")
-    assert isinstance(external, ExternalAPIChangeDetectorService)
+    assert isinstance(external, ExternalAPIChangeDetector)
 
     confidence = service_container.get_service("ConfidenceScorerService")
     assert isinstance(confidence, ConfidenceScorerService)

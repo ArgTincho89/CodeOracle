@@ -49,6 +49,9 @@ class ImpactAnalysisService:
         cache_manager: Any,
         async_queue: AsyncJobQueue | None = None,
         session_factory: Callable[[], Session] | None = None,
+        contract_classifier: Any = None,
+        deprecation_detector: Any = None,
+        external_api_detector: Any = None,
     ) -> None:
         self.session = session
         self.graph_builder = graph_builder
@@ -57,6 +60,9 @@ class ImpactAnalysisService:
         self.change_detector = change_detector
         self.bfs_engine = bfs_engine
         self.cache_manager = cache_manager
+        self.contract_classifier = contract_classifier
+        self.deprecation_detector = deprecation_detector
+        self.external_api_detector = external_api_detector
         if async_queue is None and session_factory is not None:
             async_queue = AsyncJobQueue(session_factory, runner=self._run_headless)
         elif async_queue is not None and getattr(async_queue, "_runner", None) is None:
@@ -82,9 +88,12 @@ class ImpactAnalysisService:
             return self._response(
                 project_id, branch, baseline, cached, page, page_size,
                 status="completed", cached=True, symbol_changes=None,
+                phase2=None,
             )
 
-        analysis, symbol_changes = self._compute(project_id, branch, baseline, depth)
+        analysis, symbol_changes, file_contents = self._compute(
+            project_id, branch, baseline, depth
+        )
 
         total = analysis.statistics.get("impacted_symbols_total", 0)
         if self.async_queue is not None and should_run_async(total):
@@ -105,6 +114,7 @@ class ImpactAnalysisService:
         return self._response(
             project_id, branch, baseline, analysis, page, page_size,
             status="completed", cached=False, symbol_changes=symbol_changes,
+            phase2=self._phase2(symbol_changes, file_contents),
         )
 
     # ------------------------------------------------------------------
@@ -114,12 +124,12 @@ class ImpactAnalysisService:
     def _run_headless(
         self, project_id: str, branch: str, baseline: str, depth: int
     ) -> ImpactAnalysis:
-        analysis, _ = self._compute(project_id, branch, baseline, depth)
+        analysis, _, _ = self._compute(project_id, branch, baseline, depth)
         return analysis
 
     def _compute(
         self, project_id: str, branch: str, baseline: str, depth: int
-    ) -> tuple[ImpactAnalysis, list[tuple[Any, Any]]]:
+    ) -> tuple[ImpactAnalysis, list[tuple[Any, Any]], dict[str, tuple[str, str]]]:
         try:
             changed_files = self.git_differ.compute_aggregated_diff(
                 project_id, branch, baseline
@@ -129,7 +139,9 @@ class ImpactAnalysisService:
         except RuntimeError as exc:
             raise ImpactAnalysisError(f"git backend error: {exc}") from exc
 
-        symbol_changes = self._collect_symbol_changes(project_id, changed_files)
+        symbol_changes, file_contents = self._collect_symbol_changes(
+            project_id, changed_files
+        )
         changed_ids = list(
             dict.fromkeys(
                 f"function:{changed_file.filename}:{change.name}"
@@ -138,15 +150,17 @@ class ImpactAnalysisService:
         )
         call_edges = self._call_edges(project_id)
         analysis = self.bfs_engine.compute_impact_closure(changed_ids, call_edges, depth)
-        return analysis, symbol_changes
+        return analysis, symbol_changes, file_contents
 
     def _collect_symbol_changes(
         self, project_id: str, changed_files: list[Any]
-    ) -> list[tuple[Any, Any]]:
+    ) -> tuple[list[tuple[Any, Any]], dict[str, tuple[str, str]]]:
         out: list[tuple[Any, Any]] = []
+        contents: dict[str, tuple[str, str]] = {}
         for changed_file in changed_files:
             old_content = self.git_differ.read_blob(project_id, changed_file.old_sha) or ""
             new_content = self.git_differ.read_blob(project_id, changed_file.new_sha) or ""
+            contents[changed_file.filename] = (old_content, new_content)
             old_symbols = self.symbol_extractor.extract_symbols(
                 old_content, filename=changed_file.filename
             )
@@ -155,7 +169,53 @@ class ImpactAnalysisService:
             )
             for change in self.change_detector.detect_changes(old_symbols, new_symbols):
                 out.append((changed_file, change))
-        return out
+        return out, contents
+
+    def _phase2(
+        self,
+        symbol_changes: list[tuple[Any, Any]],
+        file_contents: dict[str, tuple[str, str]],
+    ) -> dict[str, Any]:
+        contract: list[dict[str, Any]] = []
+        deprecation: list[dict[str, Any]] = []
+        external: list[dict[str, Any]] = []
+
+        for changed_file, change in symbol_changes:
+            _, new_code = file_contents.get(changed_file.filename, ("", ""))
+
+            if self.contract_classifier is not None and change.type == "modified":
+                # Deprecation is the DeprecationDetector's job; keep contract
+                # classification purely about the signature (no code_context).
+                result = self.contract_classifier.classify_change(
+                    change.old_signature or "", change.new_signature or "", ""
+                )
+                contract.append(
+                    {"symbol": change.name, "file_path": changed_file.filename, **result}
+                )
+
+            if self.deprecation_detector is not None:
+                result = self.deprecation_detector.detect_deprecation(new_code)
+                if result.get("is_deprecated"):
+                    deprecation.append(
+                        {
+                            "symbol": change.name,
+                            "file_path": changed_file.filename,
+                            **result,
+                        }
+                    )
+
+        if self.external_api_detector is not None:
+            for filename, (old_code, new_code) in file_contents.items():
+                for entry in self.external_api_detector.detect_external_changes(
+                    old_code, new_code, None, None
+                ):
+                    external.append({"file_path": filename, **entry})
+
+        return {
+            "contract_analysis": contract,
+            "deprecation_info": deprecation,
+            "external_api_calls": external,
+        }
 
     def _call_edges(self, project_id: str) -> list[GraphEdge]:
         snapshot = (
@@ -240,6 +300,7 @@ class ImpactAnalysisService:
         status: str,
         cached: bool,
         symbol_changes: list[tuple[Any, Any]] | None,
+        phase2: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         page_items, info = PaginationEngine.paginate(
             list(analysis.impacted_nodes), page, page_size
@@ -262,6 +323,11 @@ class ImpactAnalysisService:
                 }
                 for changed_file, change in symbol_changes
             ]
+        phase2 = phase2 or {
+            "contract_analysis": [],
+            "deprecation_info": [],
+            "external_api_calls": [],
+        }
         return {
             "id": str(row.id) if row is not None else None,
             "status": status,
@@ -271,6 +337,9 @@ class ImpactAnalysisService:
                 "cached": cached,
             },
             "changed_symbols": changed_symbols,
+            "contract_analysis": phase2["contract_analysis"],
+            "deprecation_info": phase2["deprecation_info"],
+            "external_api_calls": phase2["external_api_calls"],
             "pagination": dict(info._asdict()),
             "polling_url": None,
         }

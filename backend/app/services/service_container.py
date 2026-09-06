@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.services.async_job_queue_service import AsyncJobQueue
 from app.services.bfs_traversal_engine_service import BFSTraversalEngine
 from app.services.cache_manager_service import CacheManager
+from app.services.contract_change_classifier_service import ContractChangeClassifier
+from app.services.deprecation_detector_service import DeprecationDetector
+from app.services.external_api_change_detector_service import ExternalAPIChangeDetector
 from app.services.git_differ_service import GitDifferService
 from app.services.graph_builder import GraphBuilder
 from app.services.impact_analysis_service import ImpactAnalysisService
@@ -23,11 +26,8 @@ from app.services.symbol_extractor_service import SymbolExtractorService
 from app.services.qa_oracle_services import (
     BugFixDetectorService,
     ConfidenceScorerService,
-    ContractChangeService,
     DefectHistoryService,
-    DeprecationDetectorService,
     EnvironmentComparisonService,
-    ExternalAPIChangeDetectorService,
     MarkdownExporterService,
     RiskAssessmentScorerService,
     TestRecommendationService,
@@ -81,6 +81,10 @@ class ServiceContainer:
             self._services[service_name] = factory()
         return self._services[service_name]
 
+    def _maybe(self, service_name: str) -> Any:
+        """Return the service if registered, else ``None`` (for optional deps)."""
+        return self.get_service(service_name) if service_name in self._factories else None
+
     def register_phase_1_services(self) -> None:
         """Register the real Phase 1 services: GitDiffer, SymbolExtractor,
         SymbolChangeDetector, BFS, CacheManager, AsyncJobQueue, ImpactAnalysis."""
@@ -106,19 +110,23 @@ class ServiceContainer:
                 bfs_engine=self.get_service("BFSTraversalEngine"),
                 cache_manager=self.get_service("CacheManager"),
                 async_queue=self.get_service("AsyncJobQueue"),
+                contract_classifier=self._maybe("ContractChangeService"),
+                deprecation_detector=self._maybe("DeprecationDetectorService"),
+                external_api_detector=self._maybe("ExternalAPIChangeDetectorService"),
             ),
         )
 
     def register_phase_2_services(self) -> None:
-        """Register ContractChange, DeprecationDetector, ExternalAPIChangeDetector."""
+        """Register the real Phase 2 services: ContractChangeClassifier,
+        DeprecationDetector, ExternalAPIChangeDetector."""
         self.register_service(
             "ContractChangeService",
-            lambda: ContractChangeService(self.get_service("SymbolExtractorService")),
+            lambda: ContractChangeClassifier(self.get_service("SymbolExtractorService")),
         )
-        self.register_service("DeprecationDetectorService", lambda: DeprecationDetectorService())
+        self.register_service("DeprecationDetectorService", lambda: DeprecationDetector())
         self.register_service(
             "ExternalAPIChangeDetectorService",
-            lambda: ExternalAPIChangeDetectorService(),
+            lambda: ExternalAPIChangeDetector(),
         )
 
     def register_phase_3_services(self) -> None:

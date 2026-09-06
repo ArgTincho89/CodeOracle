@@ -927,7 +927,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 2.1: Contract Change Classifier
+- [x] Task 2.1: Contract Change Classifier
 
 **Objective**: Implement classification of function signature changes as breaking/compatible/deprecated.
 
@@ -971,7 +971,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 2.2: Deprecation Detector
+- [x] Task 2.2: Deprecation Detector
 
 **Objective**: Detect deprecation markers in function code/docstring.
 
@@ -1007,7 +1007,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 2.3: External API Change Detector
+- [x] Task 2.3: External API Change Detector
 
 **Objective**: Detect changes in external API calls (Stripe, AWS, Redis, etc.).
 
@@ -1047,7 +1047,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 2.4: Phase 2 API Enhancement
+- [x] Task 2.4: Phase 2 API Enhancement
 
 **Objective**: Extend Phase 1 API response to include contract & deprecation analysis.
 
@@ -1078,7 +1078,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 2.5: Unit + Integration Tests (Phase 2)
+- [x] Task 2.5: Unit + Integration Tests (Phase 2)
 
 **Objective**: Write comprehensive test suite for Phase 2 components.
 
