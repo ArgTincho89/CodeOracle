@@ -232,7 +232,7 @@ Not applicable — strict_tdd is false for this project.
 
 ## Status
 
-13 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
+12 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
 Phase 1 done: 1.1–1.4 (symbol analysis + base utils), 1.5 (BFS engine) + 1.5a (call edges — BFS
 now runs end-to-end on a built snapshot), 1.6 (pagination), 1.7 (cache manager).
 Full backend suite green. Next: Task 1.8 (Async Job Queue) → 1.9 (orchestrator) → 1.10 (API) →
