@@ -13,24 +13,24 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.services.async_job_queue_service import AsyncJobQueue
 from app.services.bfs_traversal_engine_service import BFSTraversalEngine
+from app.services.bug_fix_detector_service import BugFixDetector
 from app.services.cache_manager_service import CacheManager
+from app.services.confidence_scorer_service import ConfidenceScorer
 from app.services.contract_change_classifier_service import ContractChangeClassifier
+from app.services.defect_history_service import DefectHistoryService
 from app.services.deprecation_detector_service import DeprecationDetector
 from app.services.external_api_change_detector_service import ExternalAPIChangeDetector
 from app.services.git_differ_service import GitDifferService
 from app.services.graph_builder import GraphBuilder
 from app.services.impact_analysis_service import ImpactAnalysisService
+from app.services.markdown_exporter_service import MarkdownExporter
 from app.services.project_registry import ProjectRegistry
 from app.services.symbol_change_detector_service import SymbolChangeDetector
 from app.services.symbol_extractor_service import SymbolExtractorService
+from app.services.test_recommendation_engine_service import TestRecommendationEngine
 from app.services.qa_oracle_services import (
-    BugFixDetectorService,
-    ConfidenceScorerService,
-    DefectHistoryService,
     EnvironmentComparisonService,
-    MarkdownExporterService,
     RiskAssessmentScorerService,
-    TestRecommendationService,
 )
 
 
@@ -130,20 +130,21 @@ class ServiceContainer:
         )
 
     def register_phase_3_services(self) -> None:
-        """Register ConfidenceScorer, BugFixDetector, DefectHistory, TestRecommendation, MarkdownExporter."""
-        self.register_service("ConfidenceScorerService", lambda: ConfidenceScorerService())
-        self.register_service("BugFixDetectorService", lambda: BugFixDetectorService())
+        """Register the real Phase 3 services: ConfidenceScorer, BugFixDetector,
+        DefectHistoryService, TestRecommendationEngine, MarkdownExporter."""
+        self.register_service("ConfidenceScorerService", lambda: ConfidenceScorer())
+        self.register_service("BugFixDetectorService", lambda: BugFixDetector())
         self.register_service("DefectHistoryService", lambda: DefectHistoryService(self.session))
         self.register_service(
             "TestRecommendationService",
-            lambda: TestRecommendationService(
+            lambda: TestRecommendationEngine(
                 self.get_service("ConfidenceScorerService"),
                 self.get_service("BugFixDetectorService"),
                 self.get_service("DefectHistoryService"),
                 self.get_service("ImpactAnalysisService"),
             ),
         )
-        self.register_service("MarkdownExporterService", lambda: MarkdownExporterService())
+        self.register_service("MarkdownExporterService", lambda: MarkdownExporter())
 
     def register_phase_4_services(self) -> None:
         """Register EnvironmentComparison and RiskAssessmentScorer."""

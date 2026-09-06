@@ -122,6 +122,20 @@ class GitDifferService:
         except git.exc.GitCommandError:
             return None
 
+    def head_commit_message(
+        self,
+        project_id: str,
+        ref: str,
+        *,
+        repo_path: str | Path | None = None,
+    ) -> str:
+        """Return the subject+body of the tip commit of *ref* (empty on failure)."""
+        repo = self._open_repo(self._resolve_repo(project_id, repo_path))
+        try:
+            return repo.commit(ref).message.strip()
+        except (git.exc.GitCommandError, git.exc.BadName, ValueError):
+            return ""
+
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------

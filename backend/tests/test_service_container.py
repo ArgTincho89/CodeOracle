@@ -4,23 +4,23 @@ import pytest
 
 from app.services.async_job_queue_service import AsyncJobQueue
 from app.services.bfs_traversal_engine_service import BFSTraversalEngine
+from app.services.bug_fix_detector_service import BugFixDetector
 from app.services.cache_manager_service import CacheManager
+from app.services.confidence_scorer_service import ConfidenceScorer
 from app.services.contract_change_classifier_service import ContractChangeClassifier
+from app.services.defect_history_service import DefectHistoryService
 from app.services.deprecation_detector_service import DeprecationDetector
 from app.services.external_api_change_detector_service import ExternalAPIChangeDetector
 from app.services.git_differ_service import GitDifferService
 from app.services.graph_builder import GraphBuilder
 from app.services.impact_analysis_service import ImpactAnalysisService
+from app.services.markdown_exporter_service import MarkdownExporter
 from app.services.symbol_change_detector_service import SymbolChangeDetector
 from app.services.symbol_extractor_service import SymbolExtractorService
+from app.services.test_recommendation_engine_service import TestRecommendationEngine
 from app.services.qa_oracle_services import (
-    BugFixDetectorService,
-    ConfidenceScorerService,
-    DefectHistoryService,
     EnvironmentComparisonService,
-    MarkdownExporterService,
     RiskAssessmentScorerService,
-    TestRecommendationService,
 )
 from app.services.service_container import ServiceContainer
 
@@ -91,19 +91,19 @@ def test_get_service_returns_defined_instances(service_container: ServiceContain
     assert isinstance(external, ExternalAPIChangeDetector)
 
     confidence = service_container.get_service("ConfidenceScorerService")
-    assert isinstance(confidence, ConfidenceScorerService)
+    assert isinstance(confidence, ConfidenceScorer)
 
     bug_fix = service_container.get_service("BugFixDetectorService")
-    assert isinstance(bug_fix, BugFixDetectorService)
+    assert isinstance(bug_fix, BugFixDetector)
 
     defect_history = service_container.get_service("DefectHistoryService")
     assert isinstance(defect_history, DefectHistoryService)
 
     recommendations = service_container.get_service("TestRecommendationService")
-    assert isinstance(recommendations, TestRecommendationService)
+    assert isinstance(recommendations, TestRecommendationEngine)
 
     markdown = service_container.get_service("MarkdownExporterService")
-    assert isinstance(markdown, MarkdownExporterService)
+    assert isinstance(markdown, MarkdownExporter)
 
     env_comparison = service_container.get_service("EnvironmentComparisonService")
     assert isinstance(env_comparison, EnvironmentComparisonService)

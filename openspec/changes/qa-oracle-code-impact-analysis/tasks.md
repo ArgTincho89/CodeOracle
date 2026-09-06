@@ -1110,7 +1110,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 3.1: Confidence Scorer (Multi-Factor)
+- [x] Task 3.1: Confidence Scorer (Multi-Factor)
 
 **Objective**: Implement advanced confidence scoring with contract multiplier & defect boost.
 
@@ -1149,7 +1149,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 3.2: Bug-Fix Detector (Keyword + Override)
+- [x] Task 3.2: Bug-Fix Detector (Keyword + Override)
 
 **Objective**: Detect bug-fix branches via commit message keywords and allow manual override.
 
@@ -1184,7 +1184,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 3.3: Defect History Service
+- [x] Task 3.3: Defect History Service
 
 **Objective**: Persist and query historical bug data per function for learning loop.
 
@@ -1225,7 +1225,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 3.4: Test Recommendation Engine
+- [x] Task 3.4: Test Recommendation Engine
 
 **Objective**: Generate ranked test recommendations with confidence scoring.
 
@@ -1278,7 +1278,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 3.5: Markdown Export Engine
+- [x] Task 3.5: Markdown Export Engine
 
 **Objective**: Export test recommendations as QA-friendly markdown.
 
@@ -1345,7 +1345,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 3.6: API Endpoint (Test Recommendations)
+- [x] Task 3.6: API Endpoint (Test Recommendations)
 
 **Objective**: Implement API endpoint to generate test recommendations.
 
@@ -1391,7 +1391,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 3.7: Markdown Export Endpoint
+- [x] Task 3.7: Markdown Export Endpoint
 
 **Objective**: Implement endpoint to download test recommendations as markdown file.
 
@@ -1431,7 +1431,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 3.8: Manual Bug-Fix Override UI (Backend)
+- [x] Task 3.8: Manual Bug-Fix Override UI (Backend)
 
 **Objective**: Implement backend API for QA to manually mark branch as bug-fix.
 
@@ -1474,7 +1474,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 3.9: Unit + Integration Tests (Phase 3)
+- [x] Task 3.9: Unit + Integration Tests (Phase 3)
 
 **Objective**: Write comprehensive test suite for Phase 3 components.
 

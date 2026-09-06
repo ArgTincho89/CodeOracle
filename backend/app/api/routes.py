@@ -4,8 +4,10 @@ import json
 import subprocess
 from pathlib import Path
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app.services.graph_builder import GraphBuilder
 from app.services.project_registry import ProjectRegistry
@@ -38,6 +40,8 @@ from app.schemas import (
     EvaluationRequest,
     EvaluationReportResponse,
     ImpactAnalysisRequest,
+    TestRecommendationsRequest,
+    MarkBugFixRequest,
 )
 from app.services.history_api_service import HistoryApiError
 from app.services.impact_analysis_service import ImpactAnalysisError, RefNotFoundError
@@ -475,4 +479,149 @@ async def get_analysis_status(
         "status": status.status,
         "result": status.result,
         "error_msg": status.error_msg,
+    }
+
+
+# ---------------------------------------------------------------------------
+# QA Oracle — Phase 3: Test Recommendations + Learning Loop
+# ---------------------------------------------------------------------------
+
+
+def _build_test_plan(
+    container: ServiceContainer,
+    project_id: str,
+    branch: str,
+    baseline: str,
+    *,
+    confidence_threshold: float = 0.0,
+    include_regression: bool = True,
+    include_external: bool = True,
+) -> dict[str, object]:
+    impact_service = container.get_service("ImpactAnalysisService")
+    try:
+        impact = impact_service.analyze_impact(project_id, branch, baseline, depth=5)
+    except RefNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ImpactAnalysisError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    commit_message = ""
+    try:
+        commit_message = impact_service.git_differ.head_commit_message(project_id, branch)
+    except Exception:  # pragma: no cover - metadata is best-effort
+        commit_message = ""
+
+    engine = container.get_service("TestRecommendationService")
+    recs = engine.generate_recommendations(
+        impact,
+        branch,
+        {"project_id": project_id, "commit_message": commit_message},
+    )
+
+    recs = [r for r in recs if r["confidence"] >= confidence_threshold]
+    if not include_regression:
+        recs = [r for r in recs if r["test_type"] != "regression"]
+    if not include_external:
+        recs = [r for r in recs if r["test_type"] != "external"]
+
+    summary = {
+        "baseline": baseline,
+        "num_changed": len(impact.get("changed_symbols", [])),
+        "num_impacted": impact.get("analysis", {})
+        .get("statistics", {})
+        .get("impacted_symbols_total", 0),
+        "by_type": {
+            t: sum(1 for r in recs if r["test_type"] == t)
+            for t in ("direct", "transitive", "regression", "external")
+        },
+    }
+    markdown = container.get_service("MarkdownExporterService").export_to_markdown(
+        recs, branch, summary
+    )
+    return {"test_plan": recs, "markdown": markdown, "summary": summary}
+
+
+@router.post("/v1/projects/{project_id}/branches/{branch}/test-recommendations")
+async def get_test_recommendations(
+    project_id: str,
+    branch: str,
+    request: TestRecommendationsRequest,
+    container: ServiceContainer = Depends(get_service_container),
+) -> dict[str, object]:
+    return _build_test_plan(
+        container,
+        project_id,
+        branch,
+        request.baseline,
+        confidence_threshold=request.confidence_threshold,
+        include_regression=request.include_regression,
+        include_external=request.include_external,
+    )
+
+
+@router.get("/v1/projects/{project_id}/branches/{branch}/export-markdown")
+async def export_test_recommendations_markdown(
+    project_id: str,
+    branch: str,
+    baseline: str = Query(default="main"),
+    container: ServiceContainer = Depends(get_service_container),
+) -> Response:
+    plan = _build_test_plan(container, project_id, branch, baseline)
+    date = datetime.now(timezone.utc).strftime("%Y%m%d")
+    filename = f"test-plan-{branch.replace('/', '-')}-{date}.md"
+    return Response(
+        content=plan["markdown"],
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/v1/projects/{project_id}/branches/{branch}/mark-bugfix")
+async def mark_branch_as_bugfix(
+    project_id: str,
+    branch: str,
+    request: MarkBugFixRequest,
+    container: ServiceContainer = Depends(get_service_container),
+) -> dict[str, object]:
+    from app.models.qa_oracle import BranchImpactAnalysis, SymbolChange
+
+    session = container.session
+    row = (
+        session.query(BranchImpactAnalysis)
+        .filter_by(project_id=project_id, branch=branch)
+        .order_by(BranchImpactAnalysis.id.desc())
+        .first()
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"no impact analysis found for {project_id}/{branch}",
+        )
+
+    row.is_bug_fix = request.is_bug_fix
+    row.is_bug_fix_manual = True
+    if request.reason:
+        row.error_message = None
+    session.commit()
+
+    updated_functions: list[str] = []
+    if request.is_bug_fix:
+        names = [
+            name
+            for (name,) in session.query(SymbolChange.symbol_name)
+            .filter_by(analysis_id=row.id)
+            .all()
+        ]
+        container.get_service("DefectHistoryService").retroactive_learning(
+            project_id, names, True
+        )
+        updated_functions = names
+
+    return {
+        "id": str(row.id),
+        "project_id": project_id,
+        "branch": branch,
+        "is_bug_fix": row.is_bug_fix,
+        "detected_by": "manual",
+        "defect_history_updated": updated_functions,
     }

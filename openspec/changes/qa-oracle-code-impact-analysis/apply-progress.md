@@ -11,7 +11,8 @@
 - **Unit 9**: Phase 1 — Async Job Queue (Task 1.8) + shared `ImpactAnalysis` (de)serialization moved to the BFS module.
 - **Unit 10**: Phase 1 — ImpactAnalysisService orchestrator (Task 1.9) + real Phase 1 services wired into `ServiceContainer` + `GitDifferService.read_blob`.
 - **Unit 11**: Phase 1 — API endpoints (Task 1.10), Phase 1 test-suite consolidation (Task 1.11), QA report scaffold (Task 1.12 stays pending manual). **Phase 1 backend complete.**
-- **Unit 12 (this batch)**: **Phase 2 complete** — ContractChangeClassifier (2.1), DeprecationDetector (2.2), ExternalAPIChangeDetector (2.3), Phase 2 wired into `ImpactAnalysisService` response + container (2.4), Phase 2 tests (2.5).
+- **Unit 12**: **Phase 2 complete** — ContractChangeClassifier (2.1), DeprecationDetector (2.2), ExternalAPIChangeDetector (2.3), Phase 2 wired into `ImpactAnalysisService` response + container (2.4), Phase 2 tests (2.5).
+- **Unit 13 (this batch)**: **Phase 3 complete** — ConfidenceScorer (3.1), BugFixDetector (3.2), DefectHistoryService (3.3), TestRecommendationEngine (3.4), MarkdownExporter (3.5), 3 API endpoints (3.6/3.7/3.8), Phase 3 tests (3.9). Real Phase 3 services wired into `ServiceContainer`.
 
 ## Mode
 
@@ -320,22 +321,67 @@ Not applicable — strict_tdd is false for this project.
   end-to-end: real repo, `leaf() -> leaf(x)` breaking + `# deprecated: use helper2` +
   `stripe.charge` gains a param). Coverage number still not machine-checked (no `pytest-cov`).
 
+## Phase 3 Implementation Notes (Unit 13)
+
+- **3.1 `ConfidenceScorer.score_confidence(base, change_kind, bug_count=0)`**: `base ×
+  contract_multiplier (breaking 1.0 / compatible 0.9 / deprecated 0.8, default 0.9) × defect_boost
+  (1 + 0.2·min(bug_count, 5))`, clamped [0, 1], 4 dp. Spec examples verified in tests.
+- **3.2 `BugFixDetector.detect_bug_fix(commit_message, manual_override=None)`**: whole-word
+  case-insensitive scan for bug / fix / hotfix / patch / repair / bugfix →
+  `{is_bug_fix, detected_by ('auto'|'manual'), keywords_found}`. `manual_override` wins;
+  empty/None → not a bug-fix.
+- **3.3 `DefectHistoryService(session)`**: `get_bug_count` / `increment_bug_count` (find-or-create
+  `DefectHistoryPerFunction`, uses the model's `increment_bug_count()`) / `retroactive_learning
+  (project_id, changed_functions, is_bug_fix)` (deduped increment when `is_bug_fix`).
+- **3.4 `TestRecommendationEngine(confidence_scorer, bug_fix_detector, defect_history_service,
+  impact_analysis_service=None)`**: `generate_recommendations(impact_analysis_dict, branch_id,
+  branch_metadata) -> [rec dict]`. Consumes the dict from `analyze_impact`. Direct rec per changed
+  symbol (base 1.0, type `direct` / `external` if the file has an external change); transitive/
+  regression rec per impacted node (base = BFS confidence, `regression` when the source contract is
+  breaking, else `transitive`). `change_kind` from `contract_analysis`; `bug_count` from defect
+  history. Sorted by confidence desc. Bug-fix branch (via `bug_fix_detector`) triggers
+  `retroactive_learning`. `__test__ = False` on the class (name starts with `Test`).
+- **3.5 `MarkdownExporter.export_to_markdown(recommendations, branch, summary)`**: the spec's
+  test-plan template — header, summary counts + total hours, one table per test type. Empty →
+  `"No test recommendations generated"`.
+- **3.6 `POST /api/v1/projects/{project_id}/branches/{branch}/test-recommendations`** (body
+  `TestRecommendationsRequest`): `analyze_impact` → `generate_recommendations` → filter by
+  `confidence_threshold` / `include_regression` / `include_external` → `export_to_markdown` →
+  `{test_plan, markdown, summary}`. Shared helper `_build_test_plan` in `routes.py`. Commit message
+  via new `GitDifferService.head_commit_message`.
+- **3.7 `GET /api/v1/projects/{project_id}/branches/{branch}/export-markdown?baseline=main`**:
+  same plan returned as `text/markdown` with `Content-Disposition: attachment;
+  filename="test-plan-<branch>-<YYYYMMDD>.md"`.
+- **3.8 `POST /api/v1/projects/{project_id}/branches/{branch}/mark-bugfix`** (body
+  `MarkBugFixRequest`): sets `BranchImpactAnalysis.is_bug_fix` + `is_bug_fix_manual=True` on the
+  latest analysis row, and on `is_bug_fix=True` calls `retroactive_learning` with the persisted
+  `SymbolChange` names. 404 when no analysis row.
+- **Container**: `register_phase_3_services` wires the real classes (keys unchanged).
+  `test_service_container.py` updated.
+- **3.9 tests**: `test_confidence_scorer_service.py` (9), `test_bug_fix_detector_service.py` (7),
+  `test_defect_history_service.py` (4), `test_test_recommendation_engine_service.py` (6),
+  `test_markdown_exporter_service.py` (3), `test_test_recommendations_api.py` (6, endpoints via
+  `dependency_overrides` + a real session for mark-bugfix). Coverage still not machine-checked.
+- Known limitation: test recs are recomputed on every request (no persistence of `TestRecommendation`
+  rows yet — the ORM table exists but is unused; a follow-up if needed).
+
 ## Remaining Tasks
 
 - Task 1.12: Phase 1 Validation (Manual QA) — pending manual work
-- Phase 3 (9) · Phase 4 (4) · Phase 5 (8, React) · Phase 6 (3: docs/deploy/E2E)
+- Phase 4 (4) · Phase 5 (8, React) · Phase 6 (3: docs/deploy/E2E)
 
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 12 — Phase 2 (Contract & Deprecation Detection), Tasks 2.1–2.5
-- Boundary: 3 new services + Phase 2 wiring in `ImpactAnalysisService` / `ServiceContainer` +
-  4 test files + doc sync. No Phase 3+ work.
-- Estimated review budget impact: ~520 authored lines.
+- Current work unit: Unit 13 — Phase 3 (Test Recommendations + Learning Loop), Tasks 3.1–3.9
+- Boundary: 5 new services + 3 API endpoints + `head_commit_message` + container rewiring +
+  6 test files + doc sync. No Phase 4+ work.
+- Estimated review budget impact: ~900 authored lines.
 
 ## Status
 
-23 / 46 tasks complete (1.12 pending manual). **Phase 0, 1 and 2 backend complete.**
-Impact analysis returns transitive closure + contract classification + deprecation info +
-external-API-call changes. Full backend suite green (~230 tests).
-Next: Phase 3 (QA Test Recommendations + Learning Loop, 9 tasks).
+32 / 46 tasks complete (1.12 pending manual). **Phase 0, 1, 2 and 3 backend complete.**
+Full pipeline: branch → impact closure → contract/deprecation/external analysis → ranked test
+recommendations (with historical-defect learning) → Markdown export. HTTP endpoints for analysis,
+recommendations, markdown download, and manual bug-fix override. Full backend suite green (~275 tests).
+Next: Phase 4 (Multi-Environment Comparison, 4 tasks) — then Phase 5 (React, 8) and Phase 6 (3).
