@@ -11,24 +11,25 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.services.async_job_queue_service import AsyncJobQueue
+from app.services.bfs_traversal_engine_service import BFSTraversalEngine
+from app.services.cache_manager_service import CacheManager
+from app.services.git_differ_service import GitDifferService
 from app.services.graph_builder import GraphBuilder
+from app.services.impact_analysis_service import ImpactAnalysisService
 from app.services.project_registry import ProjectRegistry
+from app.services.symbol_change_detector_service import SymbolChangeDetector
+from app.services.symbol_extractor_service import SymbolExtractorService
 from app.services.qa_oracle_services import (
-    BFSTraversalEngine,
     BugFixDetectorService,
-    CacheManager,
     ConfidenceScorerService,
     ContractChangeService,
     DefectHistoryService,
     DeprecationDetectorService,
     EnvironmentComparisonService,
     ExternalAPIChangeDetectorService,
-    GitDifferService,
-    ImpactAnalysisService,
     MarkdownExporterService,
     RiskAssessmentScorerService,
-    SymbolChangeDetector,
-    SymbolExtractorService,
     TestRecommendationService,
 )
 
@@ -81,7 +82,8 @@ class ServiceContainer:
         return self._services[service_name]
 
     def register_phase_1_services(self) -> None:
-        """Register GitDiffer, SymbolExtractor, BFS, CacheManager, ImpactAnalysis."""
+        """Register the real Phase 1 services: GitDiffer, SymbolExtractor,
+        SymbolChangeDetector, BFS, CacheManager, AsyncJobQueue, ImpactAnalysis."""
         self.register_service("GitDifferService", lambda: GitDifferService(self.project_registry))
         self.register_service("SymbolExtractorService", lambda: SymbolExtractorService())
         self.register_service(
@@ -91,8 +93,20 @@ class ServiceContainer:
         self.register_service("BFSTraversalEngine", lambda: BFSTraversalEngine(self.graph_builder))
         self.register_service("CacheManager", lambda: CacheManager(self.session))
         self.register_service(
+            "AsyncJobQueue", lambda: AsyncJobQueue(self._session_factory)
+        )
+        self.register_service(
             "ImpactAnalysisService",
-            lambda: ImpactAnalysisService(self.session, self.graph_builder),
+            lambda: ImpactAnalysisService(
+                self.session,
+                self.graph_builder,
+                git_differ=self.get_service("GitDifferService"),
+                symbol_extractor=self.get_service("SymbolExtractorService"),
+                change_detector=self.get_service("SymbolChangeDetector"),
+                bfs_engine=self.get_service("BFSTraversalEngine"),
+                cache_manager=self.get_service("CacheManager"),
+                async_queue=self.get_service("AsyncJobQueue"),
+            ),
         )
 
     def register_phase_2_services(self) -> None:

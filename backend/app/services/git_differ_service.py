@@ -102,6 +102,26 @@ class GitDifferService:
         changed_files.sort(key=lambda cf: cf.filename)
         return changed_files
 
+    def read_blob(
+        self,
+        project_id: str,
+        blob_sha: str,
+        *,
+        repo_path: str | Path | None = None,
+    ) -> str | None:
+        """Return the decoded text of a git blob.
+
+        Returns ``None`` for an empty sha (added/deleted side of a diff) or when
+        the object cannot be read.
+        """
+        if not blob_sha:
+            return None
+        repo = self._open_repo(self._resolve_repo(project_id, repo_path))
+        try:
+            return repo.git.cat_file("-p", blob_sha)
+        except git.exc.GitCommandError:
+            return None
+
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------

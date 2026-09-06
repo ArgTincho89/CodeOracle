@@ -8,7 +8,8 @@
 - **Unit 6**: Phase 1 — Pagination Engine (Task 1.6).
 - **Unit 7**: Phase 1 — Cache Manager (Task 1.7) + `branch_impact_analyses.payload` column + `from_dict` fix.
 - **Unit 8**: Phase 1 — Call-Site Extraction & `calls` edges (Task 1.5a); unblocks the BFS integration criterion on real snapshots.
-- **Unit 9 (this batch)**: Phase 1 — Async Job Queue (Task 1.8) + shared `ImpactAnalysis` (de)serialization moved to the BFS module.
+- **Unit 9**: Phase 1 — Async Job Queue (Task 1.8) + shared `ImpactAnalysis` (de)serialization moved to the BFS module.
+- **Unit 10 (this batch)**: Phase 1 — ImpactAnalysisService orchestrator (Task 1.9) + real Phase 1 services wired into `ServiceContainer` + `GitDifferService.read_blob`.
 
 ## Mode
 
@@ -238,9 +239,37 @@ Not applicable — strict_tdd is false for this project.
 - Tests: `test_async_job_queue_service.py` (6). Worker-thread SQLite via NullPool +
   `check_same_thread=False`.
 
+## Task 1.9 Implementation Notes (Unit 10)
+
+- `ImpactAnalysisService` in `backend/app/services/impact_analysis_service.py`.
+  `analyze_impact(project_id, branch, baseline="main", depth=5, page_size=100, page=1) -> dict`.
+- Pipeline: `cache_manager.get_cache` → `git_differ.compute_aggregated_diff` →
+  `git_differ.read_blob` (NEW) at `old_sha`/`new_sha` → `symbol_extractor.extract_symbols` ×2 per
+  changed file → `change_detector.detect_changes` → changed ids `function:<path>:<name>` →
+  `bfs_engine.compute_impact_closure` over the latest ready snapshot's `relation="calls"` edges.
+- Async branch: `should_run_async(impacted_symbols_total)` → `async_queue.submit_job(...)`, return
+  `status="pending"` + `polling_url`. Otherwise `cache_manager.set_cache` (owns the parent row) +
+  `_persist_children` (replaces `ImpactNode` / `SymbolChange` rows for that analysis) + paginate.
+- Response dict: `id, status, analysis{impacted_nodes, statistics, cached}, changed_symbols,
+  pagination, polling_url`. `changed_symbols` is a list of `{name, change_type, file_path,
+  old/new_signature}` on a fresh run, or the raw id list on a cache hit.
+- Errors: `ValueError` from the differ → `RefNotFoundError` (→ HTTP 404 in Task 1.10);
+  `RuntimeError` → `ImpactAnalysisError` (→ 500).
+- `GitDifferService.read_blob(project_id, blob_sha, *, repo_path=None) -> str | None` added
+  (`git cat-file -p`).
+- **Container**: `register_phase_1_services` now imports and wires the **real**
+  `GitDifferService` / `SymbolExtractorService` / `SymbolChangeDetector` / `BFSTraversalEngine` /
+  `CacheManager` / `AsyncJobQueue` / `ImpactAnalysisService` (was the `qa_oracle_services` stubs).
+  Phases 2–4 remain stubbed. The registered `AsyncJobQueue`'s `runner` is bound to the
+  orchestrator's headless pipeline in `ImpactAnalysisService.__init__`.
+- `test_service_container.py` updated (real classes, `AsyncJobQueue` added to `EXPECTED_SERVICES`
+  + phase-1 set + assertions).
+- Tests: `test_impact_analysis_service.py` (3 — end-to-end on a real git repo + built snapshot
+  with a signature change: `leaf` modified → `middle`@1, `top`@2, rows persisted, 2nd call cached;
+  unknown branch → `RefNotFoundError`; cache hit short-circuits the whole pipeline).
+
 ## Remaining Tasks
 
-- Task 1.9: ImpactAnalysisService (Orchestrator) — also wires real Phase 1 services into the container
 - Task 1.10: API Endpoint (Impact Analysis)
 - Task 1.11: Unit + Integration Tests (Phase 1)
 - Task 1.12: Phase 1 Validation (Manual QA)
@@ -249,16 +278,16 @@ Not applicable — strict_tdd is false for this project.
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 9 — Async Job Queue (Task 1.8)
-- Boundary: `async_job_queue_service.py` + tests, the serialize/deserialize move, a 1-word model
-  comment fix. No orchestrator, no API endpoint, no container wiring.
-- Estimated review budget impact: ~250 authored lines (1 service + 1 test file + small refactor
-  + doc sync).
+- Current work unit: Unit 10 — ImpactAnalysisService orchestrator + container rewiring (Task 1.9)
+- Boundary: `impact_analysis_service.py` + tests, `GitDifferService.read_blob`, `ServiceContainer`
+  Phase 1 rewiring, `test_service_container.py`. No HTTP endpoint yet.
+- Estimated review budget impact: ~330 authored lines (1 service + 1 test file + container/differ
+  deltas + doc sync).
 
 ## Status
 
-13 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
-Phase 1 done: 1.1–1.4, 1.5 + 1.5a (BFS end-to-end on a built snapshot), 1.6 (pagination),
-1.7 (cache), 1.8 (async job queue). Remaining Phase 1: 1.9 orchestrator → 1.10 API → 1.11/1.12
-(tests + manual QA).
+14 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
+Phase 1 done: 1.1–1.8 + 1.5a — impact analysis runs end-to-end through `ImpactAnalysisService`
+and the real services are wired into `ServiceContainer`. Remaining Phase 1: **1.10 API endpoint**,
+then 1.11 (Phase 1 tests) and 1.12 (manual QA).
 Full backend suite green.

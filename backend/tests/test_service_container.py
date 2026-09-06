@@ -2,23 +2,24 @@ from __future__ import annotations
 
 import pytest
 
+from app.services.async_job_queue_service import AsyncJobQueue
+from app.services.bfs_traversal_engine_service import BFSTraversalEngine
+from app.services.cache_manager_service import CacheManager
+from app.services.git_differ_service import GitDifferService
 from app.services.graph_builder import GraphBuilder
+from app.services.impact_analysis_service import ImpactAnalysisService
+from app.services.symbol_change_detector_service import SymbolChangeDetector
+from app.services.symbol_extractor_service import SymbolExtractorService
 from app.services.qa_oracle_services import (
-    BFSTraversalEngine,
     BugFixDetectorService,
-    CacheManager,
     ConfidenceScorerService,
     ContractChangeService,
     DefectHistoryService,
     DeprecationDetectorService,
     EnvironmentComparisonService,
     ExternalAPIChangeDetectorService,
-    GitDifferService,
-    ImpactAnalysisService,
     MarkdownExporterService,
     RiskAssessmentScorerService,
-    SymbolChangeDetector,
-    SymbolExtractorService,
     TestRecommendationService,
 )
 from app.services.service_container import ServiceContainer
@@ -29,6 +30,7 @@ EXPECTED_SERVICES = [
     "SymbolChangeDetector",
     "BFSTraversalEngine",
     "CacheManager",
+    "AsyncJobQueue",
     "ImpactAnalysisService",
     "ContractChangeService",
     "DeprecationDetectorService",
@@ -75,6 +77,9 @@ def test_get_service_returns_defined_instances(service_container: ServiceContain
 
     cache = service_container.get_service("CacheManager")
     assert isinstance(cache, CacheManager)
+
+    async_queue = service_container.get_service("AsyncJobQueue")
+    assert isinstance(async_queue, AsyncJobQueue)
 
     contract = service_container.get_service("ContractChangeService")
     assert isinstance(contract, ContractChangeService)
@@ -134,7 +139,7 @@ def test_get_service_raises_for_unregistered_service(service_container: ServiceC
 
 def test_phase_registration_methods(service_container: ServiceContainer) -> None:
     service_container.register_phase_1_services()
-    phase_1 = {"GitDifferService", "SymbolExtractorService", "SymbolChangeDetector", "BFSTraversalEngine", "CacheManager", "ImpactAnalysisService"}
+    phase_1 = {"GitDifferService", "SymbolExtractorService", "SymbolChangeDetector", "BFSTraversalEngine", "CacheManager", "AsyncJobQueue", "ImpactAnalysisService"}
     assert phase_1.issubset(set(service_container.list_services()))
 
     service_container.register_phase_2_services()

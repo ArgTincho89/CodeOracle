@@ -691,7 +691,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 1.9: ImpactAnalysisService (Orchestrator)
+- [x] Task 1.9: ImpactAnalysisService (Orchestrator)
 
 **Objective**: Implement high-level orchestrator service that coordinates all Phase 1 components.
 
@@ -734,10 +734,30 @@ empty closure on real data.
 
 **Success Criteria**:
 - ✅ Service correctly orchestrates all components
-- ✅ Response time <2 sec (with cache) or 202 (async)
-- ✅ Result accuracy validated manually on 5 branches
-- ✅ All error cases handled
-- ✅ Integration test passes
+- ✅ Response served from cache on the second call; async path wired via
+  `should_run_async` / `AsyncJobQueue`
+- ⏳ Result accuracy validated manually on 5 branches — pending
+- ✅ Error cases handled (`RefNotFoundError` for unknown branch/baseline,
+  `ImpactAnalysisError` for git backend failures)
+- ✅ Integration test passes (`test_impact_analysis_service.py`)
+
+> **Implementation note**: `backend/app/services/impact_analysis_service.py`.
+> `analyze_impact(project_id, branch, baseline="main", depth=5, page_size=100,
+> page=1) -> dict` — cache check → `git_differ.compute_aggregated_diff` →
+> `git_differ.read_blob` (NEW) at both blob shas → `symbol_extractor` ×2 →
+> `change_detector.detect_changes` → BFS over the latest snapshot's `calls`
+> edges → if `should_run_async(total)` submit an `AsyncJobQueue` job and return
+> `status="pending"` + `polling_url`, else `cache_manager.set_cache` + persist
+> `ImpactNode` / `SymbolChange` child rows + paginate. Returned dict:
+> `id, status, analysis{impacted_nodes, statistics, cached}, changed_symbols,
+> pagination, polling_url`. Errors: `ValueError` from the differ →
+> `RefNotFoundError`; `RuntimeError` → `ImpactAnalysisError`.
+> **Container**: `ServiceContainer.register_phase_1_services` now wires the
+> **real** GitDiffer / SymbolExtractor / SymbolChangeDetector / BFS / CacheManager
+> / AsyncJobQueue / ImpactAnalysisService (previously the `qa_oracle_services`
+> stubs); Phases 2–4 stay stubbed. `test_service_container.py` updated.
+> The registered `AsyncJobQueue`'s `runner` is bound to the orchestrator's
+> headless pipeline.
 
 **Estimated Effort**: 8 hours
 
