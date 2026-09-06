@@ -1508,7 +1508,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 4.1: Environment Comparison Service
+- [x] Task 4.1: Environment Comparison Service
 
 **Objective**: Orchestrate impact analysis + test recommendations across multiple environments.
 
@@ -1554,7 +1554,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 4.2: Risk Assessment Scorer
+- [x] Task 4.2: Risk Assessment Scorer
 
 **Objective**: Compute risk level (GREEN/YELLOW/RED) based on test recommendations.
 
@@ -1592,7 +1592,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 4.3: API Endpoint (Environment Comparison)
+- [x] Task 4.3: API Endpoint (Environment Comparison)
 
 **Objective**: Implement API endpoint for environment comparison.
 
@@ -1629,7 +1629,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 4.4: Unit + Integration Tests (Phase 4)
+- [x] Task 4.4: Unit + Integration Tests (Phase 4)
 
 **Objective**: Write comprehensive test suite for Phase 4 components.
 

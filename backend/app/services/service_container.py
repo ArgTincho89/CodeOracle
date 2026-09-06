@@ -23,15 +23,13 @@ from app.services.external_api_change_detector_service import ExternalAPIChangeD
 from app.services.git_differ_service import GitDifferService
 from app.services.graph_builder import GraphBuilder
 from app.services.impact_analysis_service import ImpactAnalysisService
+from app.services.environment_comparison_service import EnvironmentComparisonService
 from app.services.markdown_exporter_service import MarkdownExporter
 from app.services.project_registry import ProjectRegistry
+from app.services.risk_assessment_scorer_service import RiskAssessmentScorer
 from app.services.symbol_change_detector_service import SymbolChangeDetector
 from app.services.symbol_extractor_service import SymbolExtractorService
 from app.services.test_recommendation_engine_service import TestRecommendationEngine
-from app.services.qa_oracle_services import (
-    EnvironmentComparisonService,
-    RiskAssessmentScorerService,
-)
 
 
 class ServiceContainer:
@@ -147,9 +145,18 @@ class ServiceContainer:
         self.register_service("MarkdownExporterService", lambda: MarkdownExporter())
 
     def register_phase_4_services(self) -> None:
-        """Register EnvironmentComparison and RiskAssessmentScorer."""
-        self.register_service("EnvironmentComparisonService", lambda: EnvironmentComparisonService())
-        self.register_service("RiskAssessmentScorerService", lambda: RiskAssessmentScorerService())
+        """Register the real Phase 4 services: RiskAssessmentScorer and
+        EnvironmentComparisonService."""
+        self.register_service("RiskAssessmentScorerService", lambda: RiskAssessmentScorer())
+        self.register_service(
+            "EnvironmentComparisonService",
+            lambda: EnvironmentComparisonService(
+                self.get_service("ImpactAnalysisService"),
+                self.get_service("TestRecommendationService"),
+                self.project_registry,
+                self.get_service("RiskAssessmentScorerService"),
+            ),
+        )
 
     def register_all_services(self) -> None:
         """Register every QA Oracle service in dependency order."""

@@ -42,6 +42,7 @@ from app.schemas import (
     ImpactAnalysisRequest,
     TestRecommendationsRequest,
     MarkBugFixRequest,
+    EnvironmentComparisonRequest,
 )
 from app.services.history_api_service import HistoryApiError
 from app.services.impact_analysis_service import ImpactAnalysisError, RefNotFoundError
@@ -625,3 +626,28 @@ async def mark_branch_as_bugfix(
         "detected_by": "manual",
         "defect_history_updated": updated_functions,
     }
+
+
+# ---------------------------------------------------------------------------
+# QA Oracle — Phase 4: Multi-Environment Comparison
+# ---------------------------------------------------------------------------
+
+
+@router.post("/v1/projects/{project_id}/environment-comparison")
+async def compare_environments(
+    project_id: str,
+    request: EnvironmentComparisonRequest,
+    container: ServiceContainer = Depends(get_service_container),
+) -> dict[str, object]:
+    env_service = container.get_service("EnvironmentComparisonService")
+    try:
+        return env_service.compare_environments(
+            project_id,
+            request.from_env,
+            request.to_env,
+            request.baseline or "main",
+        )
+    except RefNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ImpactAnalysisError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc

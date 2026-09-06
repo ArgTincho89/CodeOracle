@@ -12,7 +12,8 @@
 - **Unit 10**: Phase 1 — ImpactAnalysisService orchestrator (Task 1.9) + real Phase 1 services wired into `ServiceContainer` + `GitDifferService.read_blob`.
 - **Unit 11**: Phase 1 — API endpoints (Task 1.10), Phase 1 test-suite consolidation (Task 1.11), QA report scaffold (Task 1.12 stays pending manual). **Phase 1 backend complete.**
 - **Unit 12**: **Phase 2 complete** — ContractChangeClassifier (2.1), DeprecationDetector (2.2), ExternalAPIChangeDetector (2.3), Phase 2 wired into `ImpactAnalysisService` response + container (2.4), Phase 2 tests (2.5).
-- **Unit 13 (this batch)**: **Phase 3 complete** — ConfidenceScorer (3.1), BugFixDetector (3.2), DefectHistoryService (3.3), TestRecommendationEngine (3.4), MarkdownExporter (3.5), 3 API endpoints (3.6/3.7/3.8), Phase 3 tests (3.9). Real Phase 3 services wired into `ServiceContainer`.
+- **Unit 13**: **Phase 3 complete** — ConfidenceScorer (3.1), BugFixDetector (3.2), DefectHistoryService (3.3), TestRecommendationEngine (3.4), MarkdownExporter (3.5), 3 API endpoints (3.6/3.7/3.8), Phase 3 tests (3.9). Real Phase 3 services wired into `ServiceContainer`.
+- **Unit 14 (this batch)**: **Phase 4 complete** — RiskAssessmentScorer (4.2), EnvironmentComparisonService (4.1), `POST /environment-comparison` (4.3), Phase 4 tests (4.4). All real services now wired; `qa_oracle_services.py` stub module no longer imported anywhere.
 
 ## Mode
 
@@ -365,23 +366,50 @@ Not applicable — strict_tdd is false for this project.
 - Known limitation: test recs are recomputed on every request (no persistence of `TestRecommendation`
   rows yet — the ORM table exists but is unused; a follow-up if needed).
 
+## Phase 4 Implementation Notes (Unit 14)
+
+- **4.2 `RiskAssessmentScorer.assess_risk(recommendations)`**: `avg_confidence` → `< 0.4` GREEN /
+  `< 0.6` YELLOW / `>= 0.6` RED. Also `breaking_count` (`change_kind == "breaking"`),
+  `deprecation_count` (`== "deprecated"`), `external_api_count` (`test_type == "external"`),
+  `summary`. Empty list → GREEN.
+- **4.1 `EnvironmentComparisonService(impact_service, rec_engine, project_registry=None,
+  risk_scorer=None)`**: `compare_environments(project_id, from_env, to_env, baseline="main")`.
+  Env names are treated as branch refs (`_resolve_env` calls `project_registry.resolve_env_branch`
+  if it exists, else identity — env→branch mapping is deferred as project config). Runs
+  `analyze_impact` + `generate_recommendations` on both, then diffs the recommendation lists by
+  `function_name`: `delta.added` / `delta.removed` / `delta.changed` (confidence differs).
+  `merged_test_plan` = union sorted by confidence; `risk` via the scorer. Returns
+  `{from_env_summary, to_env_summary, merged_test_plan, delta, risk_level, risk}`.
+  `RefNotFoundError` from `analyze_impact` propagates (→ 404 at the API).
+- **4.3 `POST /api/v1/projects/{project_id}/environment-comparison`** (body
+  `EnvironmentComparisonRequest`): resolves `EnvironmentComparisonService`, returns its dict;
+  `RefNotFoundError` → 404, `ImpactAnalysisError` → 500, missing `to_env` → 422.
+- **Container**: `register_phase_4_services` wires the real classes (keys unchanged:
+  `RiskAssessmentScorerService` / `EnvironmentComparisonService`). `qa_oracle_services.py` is now
+  imported by nothing — the whole QA Oracle service graph is real. `test_service_container.py`
+  updated (its last stub imports removed).
+- **4.4 tests**: `test_risk_assessment_scorer_service.py` (5), `test_environment_comparison_service.py`
+  (2 — delta added/removed/changed with fakes), `test_environment_comparison_api.py` (3 — 200 / 404 /
+  422 via `dependency_overrides`).
+
 ## Remaining Tasks
 
 - Task 1.12: Phase 1 Validation (Manual QA) — pending manual work
-- Phase 4 (4) · Phase 5 (8, React) · Phase 6 (3: docs/deploy/E2E)
+- Phase 5 (8, React frontend) · Phase 6 (3: docs / deploy prep / E2E)
 
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 13 — Phase 3 (Test Recommendations + Learning Loop), Tasks 3.1–3.9
-- Boundary: 5 new services + 3 API endpoints + `head_commit_message` + container rewiring +
-  6 test files + doc sync. No Phase 4+ work.
-- Estimated review budget impact: ~900 authored lines.
+- Current work unit: Unit 14 — Phase 4 (Multi-Environment Comparison), Tasks 4.1–4.4
+- Boundary: 2 new services + 1 API endpoint + container rewiring + 3 test files + doc sync.
+  No Phase 5+ work.
+- Estimated review budget impact: ~430 authored lines.
 
 ## Status
 
-32 / 46 tasks complete (1.12 pending manual). **Phase 0, 1, 2 and 3 backend complete.**
-Full pipeline: branch → impact closure → contract/deprecation/external analysis → ranked test
-recommendations (with historical-defect learning) → Markdown export. HTTP endpoints for analysis,
-recommendations, markdown download, and manual bug-fix override. Full backend suite green (~275 tests).
-Next: Phase 4 (Multi-Environment Comparison, 4 tasks) — then Phase 5 (React, 8) and Phase 6 (3).
+36 / 46 tasks complete (1.12 pending manual). **The entire QA Oracle backend is complete
+(Phases 0–4).** branch → impact closure → contract/deprecation/external analysis → ranked test
+recommendations (+ defect learning) → Markdown export → multi-environment comparison + risk level.
+HTTP endpoints for every step. `ServiceContainer` wires only real implementations. Full backend
+suite green (~285 tests).
+Remaining: Phase 5 (React dashboard, 8 tasks) and Phase 6 (docs / deploy prep / E2E, 3 tasks).

@@ -10,18 +10,16 @@ from app.services.confidence_scorer_service import ConfidenceScorer
 from app.services.contract_change_classifier_service import ContractChangeClassifier
 from app.services.defect_history_service import DefectHistoryService
 from app.services.deprecation_detector_service import DeprecationDetector
+from app.services.environment_comparison_service import EnvironmentComparisonService
 from app.services.external_api_change_detector_service import ExternalAPIChangeDetector
 from app.services.git_differ_service import GitDifferService
 from app.services.graph_builder import GraphBuilder
 from app.services.impact_analysis_service import ImpactAnalysisService
 from app.services.markdown_exporter_service import MarkdownExporter
+from app.services.risk_assessment_scorer_service import RiskAssessmentScorer
 from app.services.symbol_change_detector_service import SymbolChangeDetector
 from app.services.symbol_extractor_service import SymbolExtractorService
 from app.services.test_recommendation_engine_service import TestRecommendationEngine
-from app.services.qa_oracle_services import (
-    EnvironmentComparisonService,
-    RiskAssessmentScorerService,
-)
 from app.services.service_container import ServiceContainer
 
 EXPECTED_SERVICES = [
@@ -109,7 +107,7 @@ def test_get_service_returns_defined_instances(service_container: ServiceContain
     assert isinstance(env_comparison, EnvironmentComparisonService)
 
     risk_scorer = service_container.get_service("RiskAssessmentScorerService")
-    assert isinstance(risk_scorer, RiskAssessmentScorerService)
+    assert isinstance(risk_scorer, RiskAssessmentScorer)
 
 
 def test_services_are_singletons(service_container: ServiceContainer) -> None:
