@@ -97,9 +97,7 @@ class ImpactAnalysisService:
                 "analysis": None,
                 "changed_symbols": list(analysis.changed_symbols),
                 "pagination": None,
-                "polling_url": (
-                    f"/api/v1/projects/{project_id}/impact-analysis/jobs/{job_id}"
-                ),
+                "polling_url": f"/api/v1/analyses/{job_id}/status",
             }
 
         self.cache_manager.set_cache(project_id, branch, baseline, analysis)

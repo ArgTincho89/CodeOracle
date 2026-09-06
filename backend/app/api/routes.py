@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 
 from app.services.graph_builder import GraphBuilder
 from app.services.project_registry import ProjectRegistry
@@ -36,8 +37,10 @@ from app.schemas import (
     ScannerRunListResponse,
     EvaluationRequest,
     EvaluationReportResponse,
+    ImpactAnalysisRequest,
 )
 from app.services.history_api_service import HistoryApiError
+from app.services.impact_analysis_service import ImpactAnalysisError, RefNotFoundError
 from app.config import settings
 
 
@@ -417,4 +420,59 @@ async def list_external_dependencies(repo_path: str = Query(default=".")) -> dic
             {"name": dep.name, "kind": dep.kind, "file": dep.file_path, "line": dep.line}
             for dep in deps
         ],
+    }
+
+
+# ---------------------------------------------------------------------------
+# QA Oracle — Phase 1: Code Impact Analysis
+# ---------------------------------------------------------------------------
+
+
+@router.post("/v1/projects/{project_id}/impact-analysis")
+async def analyze_impact(
+    project_id: str,
+    request: ImpactAnalysisRequest,
+    container: ServiceContainer = Depends(get_service_container),
+):
+    """Compute the transitive impact closure for a branch.
+
+    Returns 200 with the analysis, or 202 + ``polling_url`` when the work was
+    dispatched to a background job. 404 for an unknown branch/baseline/project,
+    500 for a git backend failure, 422 for invalid request parameters.
+    """
+    service = container.get_service("ImpactAnalysisService")
+    try:
+        result = service.analyze_impact(
+            project_id,
+            request.branch,
+            request.baseline,
+            request.depth,
+            request.page_size,
+            request.page,
+        )
+    except RefNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ImpactAnalysisError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    if result.get("status") == "pending":
+        return JSONResponse(status_code=202, content=result)
+    return result
+
+
+@router.get("/v1/analyses/{analysis_id}/status")
+async def get_analysis_status(
+    analysis_id: str,
+    container: ServiceContainer = Depends(get_service_container),
+) -> dict[str, object]:
+    """Poll a background impact-analysis job."""
+    queue = container.get_service("AsyncJobQueue")
+    status = queue.get_job_status(analysis_id)
+    if status.status == "unknown":
+        raise HTTPException(status_code=404, detail=f"analysis {analysis_id} not found")
+    return {
+        "id": status.id,
+        "status": status.status,
+        "result": status.result,
+        "error_msg": status.error_msg,
     }

@@ -149,3 +149,17 @@ class TestGitDifferService:
         result = service.compute_aggregated_diff("proj", "feature", "main", repo_path=repo)
         assert isinstance(result, list)
         assert all(isinstance(item, ChangedFile) for item in result)
+
+    def test_read_blob_returns_content_and_handles_missing(self, repo: Path) -> None:
+        (repo / "alpha.py").write_text("def alpha():\n    return 99\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-q", "-m", "modify alpha")
+
+        service = self._service()
+        changed = service.compute_aggregated_diff("proj", "feature", "main", repo_path=repo)
+        alpha = next(cf for cf in changed if cf.filename == "alpha.py")
+
+        assert "return 99" in service.read_blob("proj", alpha.new_sha, repo_path=repo)
+        assert "return 1" in service.read_blob("proj", alpha.old_sha, repo_path=repo)
+        assert service.read_blob("proj", "", repo_path=repo) is None
+        assert service.read_blob("proj", "0" * 40, repo_path=repo) is None

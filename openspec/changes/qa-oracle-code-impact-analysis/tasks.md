@@ -765,7 +765,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 1.10: API Endpoint (Impact Analysis)
+- [x] Task 1.10: API Endpoint (Impact Analysis)
 
 **Objective**: Implement FastAPI endpoint for Phase 1 analysis.
 
@@ -808,11 +808,21 @@ empty closure on real data.
   - Verify response matches OpenAPI schema
 
 **Success Criteria**:
-- ✅ Endpoint responds to requests correctly
-- ✅ Response format matches schema
-- ✅ All error cases return correct status codes
-- ✅ Polling endpoint works for async jobs
-- ✅ Manual tests pass
+- ✅ Endpoint responds correctly (200 with analysis, 202 + `polling_url` for async)
+- ✅ Error mapping: 404 (`RefNotFoundError`), 500 (`ImpactAnalysisError`),
+  422 (FastAPI request validation — not 400; that is the framework default)
+- ✅ Polling endpoint returns job status / 404 for unknown id
+- ⏳ Manual curl/Postman check — pending
+
+> **Implementation note**: added to `backend/app/api/routes.py` (router already
+> mounts at `/api`, so paths are `/v1/...`): `POST
+> /api/v1/projects/{project_id}/impact-analysis` (body `ImpactAnalysisRequest`)
+> and `GET /api/v1/analyses/{analysis_id}/status`. Services resolved via the
+> existing `get_service_container` dependency. Async result uses `status ==
+> "pending"` → `JSONResponse(202)`. Returns a plain dict (no dedicated
+> `ImpactAnalysisResponse` model yet). Tests: `test_impact_analysis_api.py`
+> (6 — 200 / 202+polling_url / 404 / 500 / 422 / poll status+404) using
+> `app.dependency_overrides[get_service_container]`.
 
 **Estimated Effort**: 6 hours
 
@@ -820,7 +830,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 1.11: Unit + Integration Tests (Phase 1)
+- [x] Task 1.11: Unit + Integration Tests (Phase 1)
 
 **Objective**: Write comprehensive test suite for all Phase 1 components.
 
@@ -844,10 +854,23 @@ empty closure on real data.
 - Verify: No flakiness (tests pass consistently)
 
 **Success Criteria**:
-- ✅ All tests pass consistently
-- ✅ >85% line coverage
-- ✅ No skipped tests (unless explicitly marked)
-- ✅ No flaky tests (re-run 5x, all pass)
+- ✅ All tests pass consistently (full backend suite green after every unit this
+  cycle; ~205 tests)
+- ⏳ >85% line coverage — `pytest-cov` is not in `requirements.txt`; wiring the
+  coverage gate is a Phase 6 / CI task
+- ✅ No skipped tests
+- ✅ No flaky tests observed across repeated full-suite runs
+
+> **Implementation note**: Phase 1 components are covered by dedicated test
+> files, each exceeding the counts sketched in this task:
+> `test_git_differ_service.py` (incl. `read_blob`), `test_symbol_extractor_service.py` (23),
+> `test_symbol_change_detector_service.py` (8), `test_confidence_calculator.py` (10),
+> `test_bfs_traversal_engine_service.py` (16), `test_cache_manager_service.py` (10),
+> `test_async_job_queue_service.py` (6), `test_impact_analysis_service.py` (3 end-to-end),
+> `test_impact_analysis_api.py` (6), plus `test_tree_parser_calls.py` (6) and
+> `test_graph_builder_call_edges.py` (1) for Task 1.5a. Layout is
+> `backend/tests/*.py` (flat), not `backend/tests/services/` — following the
+> existing project convention rather than the path sketch above.
 
 **Estimated Effort**: 16 hours
 
@@ -884,9 +907,11 @@ empty closure on real data.
 - Document findings in `docs/PHASE_1_QA_REPORT.md`
 
 **Success Criteria**:
-- ✅ ≥90% accuracy on manual spot-check
-- ✅ Discrepancies documented (none expected, but tolerance for minor tuning)
-- ✅ QA report complete
+- ⏳ ≥90% accuracy on manual spot-check — **pending** (requires real branches +
+  human review)
+- ⏳ Discrepancies documented — pending
+- ✅ QA report scaffold created: `docs/PHASE_1_QA_REPORT.md` (status: pending
+  manual validation; lists the known call-resolution limitations to weigh)
 
 **Estimated Effort**: 10 hours
 

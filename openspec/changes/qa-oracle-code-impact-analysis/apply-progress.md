@@ -9,7 +9,8 @@
 - **Unit 7**: Phase 1 — Cache Manager (Task 1.7) + `branch_impact_analyses.payload` column + `from_dict` fix.
 - **Unit 8**: Phase 1 — Call-Site Extraction & `calls` edges (Task 1.5a); unblocks the BFS integration criterion on real snapshots.
 - **Unit 9**: Phase 1 — Async Job Queue (Task 1.8) + shared `ImpactAnalysis` (de)serialization moved to the BFS module.
-- **Unit 10 (this batch)**: Phase 1 — ImpactAnalysisService orchestrator (Task 1.9) + real Phase 1 services wired into `ServiceContainer` + `GitDifferService.read_blob`.
+- **Unit 10**: Phase 1 — ImpactAnalysisService orchestrator (Task 1.9) + real Phase 1 services wired into `ServiceContainer` + `GitDifferService.read_blob`.
+- **Unit 11 (this batch)**: Phase 1 — API endpoints (Task 1.10), Phase 1 test-suite consolidation (Task 1.11), QA report scaffold (Task 1.12 stays pending manual). **Phase 1 backend complete.**
 
 ## Mode
 
@@ -268,26 +269,40 @@ Not applicable — strict_tdd is false for this project.
   with a signature change: `leaf` modified → `middle`@1, `top`@2, rows persisted, 2nd call cached;
   unknown branch → `RefNotFoundError`; cache hit short-circuits the whole pipeline).
 
+## Task 1.10 / 1.11 / 1.12 Notes (Unit 11)
+
+- **1.10 API**: `backend/app/api/routes.py` — `POST /api/v1/projects/{project_id}/impact-analysis`
+  (body `ImpactAnalysisRequest`) and `GET /api/v1/analyses/{analysis_id}/status`. Services via
+  the existing `get_service_container` dependency. `status == "pending"` → `JSONResponse(202)`
+  with `polling_url`. Errors: `RefNotFoundError` → 404, `ImpactAnalysisError` → 500, request
+  validation → 422 (FastAPI default; the task's "400" is the framework's 422). Returns a plain
+  dict. `orchestrator.polling_url` aligned to `/api/v1/analyses/{job_id}/status`.
+  Tests: `test_impact_analysis_api.py` (6, `app.dependency_overrides`).
+- **1.11 Phase 1 tests**: components covered by dedicated files exceeding the task's per-file
+  counts (~65 Phase-1 tests total across git-differ/extractor/detector/confidence/bfs/cache/
+  async-queue/orchestrator/api/call-edges). Added a `read_blob` test to `test_git_differ_service.py`.
+  `>85% coverage` not machine-verified — `pytest-cov` is not a dependency (CI concern, Phase 6).
+  No flakiness across repeated full-suite runs this cycle.
+- **1.12 Manual QA**: cannot be executed here (needs real branches + human review). Scaffolded
+  `docs/PHASE_1_QA_REPORT.md` (status: pending) with the method and the known call-resolution
+  limitations. Task stays `[ ]`.
+
 ## Remaining Tasks
 
-- Task 1.10: API Endpoint (Impact Analysis)
-- Task 1.11: Unit + Integration Tests (Phase 1)
-- Task 1.12: Phase 1 Validation (Manual QA)
-- Phase 2-6 tasks
+- Task 1.12: Phase 1 Validation (Manual QA) — pending manual work
+- Phase 2 (5) · Phase 3 (9) · Phase 4 (4) · Phase 5 (8, React) · Phase 6 (3: docs/deploy/E2E)
 
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 10 — ImpactAnalysisService orchestrator + container rewiring (Task 1.9)
-- Boundary: `impact_analysis_service.py` + tests, `GitDifferService.read_blob`, `ServiceContainer`
-  Phase 1 rewiring, `test_service_container.py`. No HTTP endpoint yet.
-- Estimated review budget impact: ~330 authored lines (1 service + 1 test file + container/differ
-  deltas + doc sync).
+- Current work unit: Unit 11 — Phase 1 API + test consolidation (Tasks 1.10–1.12)
+- Boundary: `routes.py` endpoints + `test_impact_analysis_api.py`, `read_blob` test,
+  `PHASE_1_QA_REPORT.md` scaffold, doc sync. No Phase 2+ work.
+- Estimated review budget impact: ~180 authored lines.
 
 ## Status
 
-14 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
-Phase 1 done: 1.1–1.8 + 1.5a — impact analysis runs end-to-end through `ImpactAnalysisService`
-and the real services are wired into `ServiceContainer`. Remaining Phase 1: **1.10 API endpoint**,
-then 1.11 (Phase 1 tests) and 1.12 (manual QA).
-Full backend suite green.
+17 / 46 tasks complete (1.10, 1.11 done; 1.12 pending manual). **Phase 1 backend is complete**:
+branch → changed symbols → transitive impact closure → paginated result, with cache, async job
+queue, `calls`-edge graph, HTTP endpoints, and the real services wired into `ServiceContainer`.
+Full backend suite green (~205 tests). Next: Phase 2 (Contract & Deprecation Detection).
