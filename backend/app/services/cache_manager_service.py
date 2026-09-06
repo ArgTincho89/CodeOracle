@@ -24,7 +24,11 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.models.qa_oracle import BranchImpactAnalysis
-from app.services.bfs_traversal_engine_service import ImpactAnalysis, ImpactNode
+from app.services.bfs_traversal_engine_service import (
+    ImpactAnalysis,
+    deserialize_impact_analysis as _deserialize,
+    serialize_impact_analysis as _serialize,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -208,30 +212,6 @@ class CacheManager:
         if cached_until is None:
             return False
         return _as_aware(cached_until) > datetime.now(timezone.utc)
-
-
-# ----------------------------------------------------------------------
-# (De)serialization
-# ----------------------------------------------------------------------
-
-def _serialize(analysis: ImpactAnalysis | dict[str, Any]) -> dict[str, Any]:
-    if isinstance(analysis, dict):
-        return analysis
-    return {
-        "changed_symbols": list(analysis.changed_symbols),
-        "impacted_nodes": [dict(node._asdict()) for node in analysis.impacted_nodes],
-        "statistics": dict(analysis.statistics),
-    }
-
-
-def _deserialize(payload: dict[str, Any]) -> ImpactAnalysis:
-    return ImpactAnalysis(
-        changed_symbols=list(payload.get("changed_symbols", [])),
-        impacted_nodes=[
-            ImpactNode(**node) for node in payload.get("impacted_nodes", [])
-        ],
-        statistics=dict(payload.get("statistics", {})),
-    )
 
 
 __all__ = ["CacheManager", "DEFAULT_TTL_SECONDS"]

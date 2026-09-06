@@ -54,7 +54,7 @@ class BranchImpactAnalysis(Base):
     baseline: Mapped[str] = mapped_column(String(255), nullable=False, default="main")
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="pending", index=True
-    )  # pending, processing, completed, failed
+    )  # pending, running, completed, failed
     is_bug_fix: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     is_bug_fix_manual: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

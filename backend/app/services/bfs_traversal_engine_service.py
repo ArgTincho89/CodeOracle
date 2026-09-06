@@ -223,9 +223,31 @@ class BFSTraversalEngine:
         return None
 
 
+def serialize_impact_analysis(analysis: "ImpactAnalysis | dict[str, Any]") -> dict[str, Any]:
+    """JSON-friendly dict for an :class:`ImpactAnalysis` (pass a dict through)."""
+    if isinstance(analysis, dict):
+        return analysis
+    return {
+        "changed_symbols": list(analysis.changed_symbols),
+        "impacted_nodes": [dict(node._asdict()) for node in analysis.impacted_nodes],
+        "statistics": dict(analysis.statistics),
+    }
+
+
+def deserialize_impact_analysis(payload: dict[str, Any]) -> "ImpactAnalysis":
+    """Inverse of :func:`serialize_impact_analysis`."""
+    return ImpactAnalysis(
+        changed_symbols=list(payload.get("changed_symbols", [])),
+        impacted_nodes=[ImpactNode(**node) for node in payload.get("impacted_nodes", [])],
+        statistics=dict(payload.get("statistics", {})),
+    )
+
+
 __all__ = [
     "BFSTraversalEngine",
     "ImpactAnalysis",
     "ImpactNode",
     "PROPAGATING_RELATIONS",
+    "serialize_impact_analysis",
+    "deserialize_impact_analysis",
 ]

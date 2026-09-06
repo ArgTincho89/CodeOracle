@@ -7,7 +7,8 @@
 - **Unit 5**: post-review fixes (timestamp defaults, `removed`/`deleted` vocab, doc sync) + Phase 1 — BFS Traversal Engine (Task 1.5) + new follow-up Task 1.5a (call-site extraction, not started).
 - **Unit 6**: Phase 1 — Pagination Engine (Task 1.6).
 - **Unit 7**: Phase 1 — Cache Manager (Task 1.7) + `branch_impact_analyses.payload` column + `from_dict` fix.
-- **Unit 8 (this batch)**: Phase 1 — Call-Site Extraction & `calls` edges (Task 1.5a); unblocks the BFS integration criterion on real snapshots.
+- **Unit 8**: Phase 1 — Call-Site Extraction & `calls` edges (Task 1.5a); unblocks the BFS integration criterion on real snapshots.
+- **Unit 9 (this batch)**: Phase 1 — Async Job Queue (Task 1.8) + shared `ImpactAnalysis` (de)serialization moved to the BFS module.
 
 ## Mode
 
@@ -212,28 +213,52 @@ Not applicable — strict_tdd is false for this project.
   already in its recognized set) — expected, arguably an improvement; manual false-edge spot-check
   on CodeOracle's own repo still pending.
 
+## Task 1.8 Implementation Notes (Unit 9)
+
+- `AsyncJobQueue` in `backend/app/services/async_job_queue_service.py` — `threading`-backed
+  (no Celery/Redis in the project).
+- The job record **is** the `branch_impact_analyses` row: `status` moves
+  `pending → running → completed | failed`; `payload` holds the serialized `ImpactAnalysis` on
+  success, so a finished job is also a warm cache entry. Model `status` comment updated
+  `processing → running` to match the `JobStatus` contract.
+- `__init__(session_factory, runner=None, *, poll_interval=0.5)`. `runner(project_id, branch,
+  baseline, depth) -> ImpactAnalysis | dict` is injected by Task 1.9 (missing runner → job fails
+  with a clear message).
+- `submit_job(job_type, project_id, branch, baseline, depth) -> job_id` (spawns a daemon thread,
+  returns immediately); `get_job_status(job_id) -> JobStatus(id, status, result, error_msg)`;
+  `poll_job(job_id, timeout=30)` (polls every `poll_interval` until terminal or timeout);
+  `wait_for_workers(timeout=5)` for shutdown/tests.
+- `should_run_async(estimated_nodes)` + `ASYNC_NODE_THRESHOLD = 5000` — the 202-vs-200 decision
+  lives in the API layer (Task 1.10).
+- Worker threads each open their own short-lived session from the factory; three tiny transactions
+  (mark running / write result / write failure).
+- Refactor: `serialize_impact_analysis` / `deserialize_impact_analysis` promoted to public in
+  `bfs_traversal_engine_service.py`; `CacheManager` now imports them (its private copies deleted).
+- Not wired into `ServiceContainer` yet (Task 1.9).
+- Tests: `test_async_job_queue_service.py` (6). Worker-thread SQLite via NullPool +
+  `check_same_thread=False`.
+
 ## Remaining Tasks
 
-- Task 1.8: Async Job Queue
 - Task 1.9: ImpactAnalysisService (Orchestrator) — also wires real Phase 1 services into the container
 - Task 1.10: API Endpoint (Impact Analysis)
 - Task 1.11: Unit + Integration Tests (Phase 1)
 - Task 1.12: Phase 1 Validation (Manual QA)
-- Phase 2-5 tasks
+- Phase 2-6 tasks
 
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 8 — Call-Site Extraction & `calls` edges (Task 1.5a)
-- Boundary: `tree_parser.py` call extraction + `graph_builder._add_call_edges` + tests. No async
-  job queue, orchestrator, or API endpoint.
-- Estimated review budget impact: ~230 authored lines (parser + graph_builder deltas + 2 test
-  files + doc sync).
+- Current work unit: Unit 9 — Async Job Queue (Task 1.8)
+- Boundary: `async_job_queue_service.py` + tests, the serialize/deserialize move, a 1-word model
+  comment fix. No orchestrator, no API endpoint, no container wiring.
+- Estimated review budget impact: ~250 authored lines (1 service + 1 test file + small refactor
+  + doc sync).
 
 ## Status
 
-12 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
-Phase 1 done: 1.1–1.4 (symbol analysis + base utils), 1.5 (BFS engine) + 1.5a (call edges — BFS
-now runs end-to-end on a built snapshot), 1.6 (pagination), 1.7 (cache manager).
-Full backend suite green. Next: Task 1.8 (Async Job Queue) → 1.9 (orchestrator) → 1.10 (API) →
-1.11/1.12 (tests + manual QA) closes Phase 1.
+13 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
+Phase 1 done: 1.1–1.4, 1.5 + 1.5a (BFS end-to-end on a built snapshot), 1.6 (pagination),
+1.7 (cache), 1.8 (async job queue). Remaining Phase 1: 1.9 orchestrator → 1.10 API → 1.11/1.12
+(tests + manual QA).
+Full backend suite green.

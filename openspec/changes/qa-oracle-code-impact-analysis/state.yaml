@@ -23,8 +23,8 @@ tasks_progress:
     - "1.5a"
     - "1.6"
     - "1.7"
-  pending:
     - "1.8"
+  pending:
     - "1.9"
     - "1.10"
     - "1.11"

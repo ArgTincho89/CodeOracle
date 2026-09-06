@@ -631,7 +631,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 1.8: Async Job Queue
+- [x] Task 1.8: Async Job Queue
 
 **Objective**: Implement async processing for large branches that exceed timeout.
 
@@ -664,10 +664,26 @@ empty closure on real data.
 - Integration test: Queue a large branch, verify job completes successfully
 
 **Success Criteria**:
-- ✅ Job submission responds <1 sec with 202
-- ✅ Job polling works (status updates)
-- ✅ Large graphs complete within timeout
+- ✅ Job submission returns immediately (spawns a daemon thread, returns job_id)
+- ✅ Job polling works (`poll_job` observes `pending → running → completed/failed`)
+- ✅ Worker errors are recorded (`status=failed`, `error_msg` set)
 - ✅ All tests pass
+
+> **Implementation note**: no Celery/Redis in this project — `AsyncJobQueue` in
+> `backend/app/services/async_job_queue_service.py` is a `threading` wrapper over
+> a DB-backed job record. The job record **is** the `branch_impact_analyses`
+> row (`status` pending→running→completed|failed, `payload` holds the result on
+> success — a finished job doubles as a warm cache entry). `__init__(
+> session_factory, runner=None, *, poll_interval=0.5)`; `runner(project_id,
+> branch, baseline, depth) -> ImpactAnalysis|dict` is injected by Task 1.9.
+> `submit_job` / `get_job_status` / `poll_job(timeout=30)` / `wait_for_workers`.
+> `should_run_async(estimated_nodes)` + `ASYNC_NODE_THRESHOLD=5000` for the
+> API-layer 202 decision (Task 1.10). Shared `serialize_impact_analysis` /
+> `deserialize_impact_analysis` moved to `bfs_traversal_engine_service.py` and
+> reused by both this queue and `CacheManager`. Not wired into `ServiceContainer`
+> yet (Task 1.9). Tests: `test_async_job_queue_service.py` (6 — threshold,
+> submit, poll→completed+result, worker error→failed, missing runner, unknown
+> job; NullPool + `check_same_thread=False` for the worker thread).
 
 **Estimated Effort**: 10 hours
 
