@@ -561,7 +561,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 1.7: Cache Manager
+- [x] Task 1.7: Cache Manager
 
 **Objective**: Implement caching for impact analysis results with TTL.
 
@@ -592,9 +592,26 @@ empty closure on real data.
 **Success Criteria**:
 - ✅ Cache set/get/invalidate operations work
 - ✅ TTL respected (expired entries not returned)
-- ✅ Cache hit rate 80%+ in production (estimated)
+- ⏳ Cache hit rate 80%+ in production (estimated — not measurable pre-deploy)
 - ✅ All tests pass
 - ✅ Redis fallback works if Redis unavailable
+
+> **Implementation note**: `backend/app/services/cache_manager_service.py` —
+> `CacheManager(session, redis_client=None)`. Two tiers: fast (injected
+> Redis-like client via `get`/`setex`/`delete`/`scan_iter`, else a per-instance
+> dict) + persistent (`branch_impact_analyses.payload` JSON column, new — added
+> non-destructively in `_migrate_qa_oracle_tables`). Key
+> `impact:{project_id}:{branch}:{baseline}`. `set_cache(..., analysis, ttl=3600)`,
+> `get_cache(...) -> ImpactAnalysis | None` (lazy expiry via `cached_until`, warms
+> the fast tier from DB), `invalidate_cache(project_id, branch)` (all baselines,
+> both tiers), plus `purge_expired()` for a periodic job. No `redis` package
+> added — the project has no Redis; the dict fallback is the default path.
+> Also fixed `BranchImpactAnalysis.from_dict` (was dropping
+> `computed_at`/`cached_until`) and hardened `to_dict` for transient instances.
+> Tests: `backend/tests/test_cache_manager_service.py` (10 tests: hit/miss,
+> deterministic TTL expiry via `ttl=-1`, multi-baseline invalidation,
+> persistence across a fresh manager, `purge_expired`, Redis fast-tier + Redis
+> invalidation + memory fallback) + 1 `from_dict` round-trip test.
 
 **Estimated Effort**: 8 hours
 

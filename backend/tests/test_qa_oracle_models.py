@@ -201,6 +201,23 @@ def test_timestamps_are_generated_per_row_not_frozen_at_import(sqlite_session_fa
         assert _as_aware(analysis.updated_at) >= before
 
 
+def test_branch_impact_analysis_from_dict_restores_cache_fields():
+    now = datetime.now(timezone.utc)
+    source = BranchImpactAnalysis(
+        project_id="proj-1", branch="feature/x", baseline="main", status="completed"
+    )
+    source.computed_at = now
+    source.cached_until = now + timedelta(hours=1)
+    source.payload = {"changed_symbols": ["f0"], "impacted_nodes": [], "statistics": {}}
+
+    restored = BranchImpactAnalysis.from_dict(source.to_dict())
+
+    assert restored.status == "completed"
+    assert restored.computed_at == now
+    assert restored.cached_until == now + timedelta(hours=1)
+    assert restored.payload == source.payload
+
+
 def test_symbol_change_removed_vocabulary_is_a_signature_change():
     removed = SymbolChange(
         analysis_id=1,

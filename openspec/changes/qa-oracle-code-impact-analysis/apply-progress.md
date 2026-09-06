@@ -5,7 +5,8 @@
 - **Unit 1-3** (see git history / prior progress): Phase 0 (Tasks 0.1-0.4), Phase 1 base utilities (Task 1.4 Confidence Calculator, Task 1.1 Git Differ Service).
 - **Unit 4**: Phase 1 — Symbol Extractor Service (Task 1.2) + Symbol Change Detector (Task 1.3).
 - **Unit 5**: post-review fixes (timestamp defaults, `removed`/`deleted` vocab, doc sync) + Phase 1 — BFS Traversal Engine (Task 1.5) + new follow-up Task 1.5a (call-site extraction, not started).
-- **Unit 6 (this batch)**: Phase 1 — Pagination Engine (Task 1.6).
+- **Unit 6**: Phase 1 — Pagination Engine (Task 1.6).
+- **Unit 7 (this batch)**: Phase 1 — Cache Manager (Task 1.7) + `branch_impact_analyses.payload` column + `from_dict` fix.
 
 ## Mode
 
@@ -165,10 +166,32 @@ Not applicable — strict_tdd is false for this project.
   round-trip concatenation == original, page-past-end, empty input, defaults, page<1 rejected,
   clamp low/high + no-clamp-in-range via `caplog`, 100k-item perf < 0.5s, `PaginationSchema` interop).
 
+## Task 1.7 Implementation Notes (Unit 7)
+
+- `CacheManager` in `backend/app/services/cache_manager_service.py` —
+  `__init__(session, redis_client=None)`.
+- **Fast tier**: injected Redis-like client (`get`/`setex`/`delete`/`scan_iter`) when present,
+  else a per-instance dict `self._memory[key] = (expires_at, payload)`.
+- **Persistent tier**: `branch_impact_analyses` row. NEW nullable JSON column `payload` on the model;
+  added non-destructively by `_migrate_qa_oracle_tables` (`ALTER TABLE ... ADD COLUMN payload JSON`).
+  `create_all` covers fresh DBs; the drop/recreate branch is unchanged.
+- Key: `impact:{project_id}:{branch}:{baseline}`.
+- `set_cache(project_id, branch, baseline, analysis, ttl=3600)` — writes both tiers; DB row upserted
+  with `status="completed"`, `computed_at`, `cached_until = now + ttl`, `payload = serialized`.
+- `get_cache(...) -> ImpactAnalysis | None` — fast tier first; on miss, DB row if
+  `cached_until` is still in the future (tz-normalized for SQLite), then warms the fast tier.
+- `invalidate_cache(project_id, branch)` — clears every baseline from both tiers + deletes DB rows.
+- `purge_expired() -> int` — deletes stale rows; intended for a periodic job.
+- `ImpactAnalysis` (namedtuple) serialized via `_asdict`; `ImpactNode` rebuilt with `ImpactNode(**d)`.
+- No `redis` package added (project has none — dict fallback is the default path).
+- Fixed `BranchImpactAnalysis.from_dict` (was silently dropping `computed_at`/`cached_until`);
+  added `_parse_dt` helper; hardened `to_dict` for transient (unflushed) instances.
+- Tests: `backend/tests/test_cache_manager_service.py` (10) + 1 `from_dict` round-trip test in
+  `test_qa_oracle_models.py`. Deterministic TTL-expiry test uses `ttl=-1` (no real sleep).
+
 ## Remaining Tasks
 
 - Task 1.5a: Call-Site Extraction & Call Edges (NEW — unblocks 1.5 on real data)
-- Task 1.7: Cache Manager
 - Task 1.8: Async Job Queue
 - Task 1.9: ImpactAnalysisService (Orchestrator) — also wires real Phase 1 services into the container
 - Task 1.10: API Endpoint (Impact Analysis)
@@ -179,13 +202,16 @@ Not applicable — strict_tdd is false for this project.
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 6 — Pagination Engine (Task 1.6)
-- Boundary: this slice adds `pagination_service.py` + its tests and marks Task 1.6 done. No cache,
-  async, orchestrator, API endpoint, or call-site extraction.
-- Estimated review budget impact: ~200 authored lines (1 service + 1 test file + doc sync).
+- Current work unit: Unit 7 — Cache Manager (Task 1.7)
+- Boundary: this slice adds `cache_manager_service.py` + its tests, the `payload` column +
+  non-destructive migration, and the `from_dict`/`to_dict` fix. No async job queue, orchestrator,
+  API endpoint, or call-site extraction.
+- Estimated review budget impact: ~290 authored lines (1 service + 1 test file + model/migration
+  deltas + doc sync).
 
 ## Status
 
-11 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
-Phase 1 done: 1.1–1.4 (symbol analysis + base utils), 1.5 (BFS engine, algorithm only), 1.6 (pagination).
-Full backend suite green. Next: Task 1.5a (call edges) or Task 1.7 (Cache Manager).
+12 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
+Phase 1 done: 1.1–1.4 (symbol analysis + base utils), 1.5 (BFS engine, algorithm only),
+1.6 (pagination), 1.7 (cache manager).
+Full backend suite green. Next: Task 1.5a (call edges) or Task 1.8 (Async Job Queue).

@@ -31,6 +31,13 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _parse_dt(value: Any) -> datetime | None:
+    """Accept a datetime, an ISO-8601 string, or None (for ``from_dict``)."""
+    if value is None or isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(value)
+
+
 class BranchImpactAnalysis(Base):
     """Cache for branch impact analysis results (Phase 1)."""
 
@@ -66,6 +73,10 @@ class BranchImpactAnalysis(Base):
         default=_utcnow,
         onupdate=_utcnow,
     )
+    # Serialized ImpactAnalysis payload for the cache layer (Task 1.7). The
+    # normalized child tables remain the queryable store; this is the
+    # fast round-trip blob keyed by (project_id, branch, baseline).
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     symbol_changes: Mapped[list[SymbolChange]] = relationship(
         back_populates="analysis", cascade="all, delete-orphan"
@@ -100,8 +111,9 @@ class BranchImpactAnalysis(Base):
             "error_message": self.error_message,
             "computed_at": self.computed_at.isoformat() if self.computed_at else None,
             "cached_until": self.cached_until.isoformat() if self.cached_until else None,
-            "created_at": self.created_at.isoformat(),
-            "updated_at": self.updated_at.isoformat(),
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "payload": self.payload,
         }
 
     @classmethod
@@ -115,6 +127,9 @@ class BranchImpactAnalysis(Base):
         instance.is_bug_fix = data.get("is_bug_fix")
         instance.is_bug_fix_manual = data.get("is_bug_fix_manual", False)
         instance.error_message = data.get("error_message")
+        instance.computed_at = _parse_dt(data.get("computed_at"))
+        instance.cached_until = _parse_dt(data.get("cached_until"))
+        instance.payload = data.get("payload")
         return instance
 
 

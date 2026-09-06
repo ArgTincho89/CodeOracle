@@ -77,6 +77,15 @@ def _migrate_qa_oracle_tables(database_engine=engine) -> None:
         "cached_until",
     }
     existing = {column["name"] for column in inspector.get_columns("branch_impact_analyses")}
+
+    # Non-destructive: add the cache payload column (Task 1.7) if missing.
+    if "payload" not in existing:
+        with database_engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE branch_impact_analyses ADD COLUMN payload JSON")
+            )
+        existing.add("payload")
+
     if expected_columns.issubset(existing):
         return
 
