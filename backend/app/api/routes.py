@@ -57,6 +57,18 @@ def _authorized_repo_path(repo_path: str) -> str:
     return str(candidate)
 
 
+def require_feature(flag: str):
+    """FastAPI dependency: 404 when the named QA Oracle feature flag is off."""
+
+    def _dependency() -> None:
+        from app.config import settings as current
+
+        if not getattr(current, flag, True):
+            raise HTTPException(status_code=404, detail="feature disabled")
+
+    return _dependency
+
+
 def get_service_container(request: Request) -> ServiceContainer:
     """Return the QA Oracle DI container stored on the application state.
 
@@ -433,7 +445,10 @@ async def list_external_dependencies(repo_path: str = Query(default=".")) -> dic
 # ---------------------------------------------------------------------------
 
 
-@router.post("/v1/projects/{project_id}/impact-analysis")
+@router.post(
+    "/v1/projects/{project_id}/impact-analysis",
+    dependencies=[Depends(require_feature("feature_qa_oracle_impact_analysis"))],
+)
 async def analyze_impact(
     project_id: str,
     request: ImpactAnalysisRequest,
@@ -465,7 +480,10 @@ async def analyze_impact(
     return result
 
 
-@router.get("/v1/analyses/{analysis_id}/status")
+@router.get(
+    "/v1/analyses/{analysis_id}/status",
+    dependencies=[Depends(require_feature("feature_qa_oracle_impact_analysis"))],
+)
 async def get_analysis_status(
     analysis_id: str,
     container: ServiceContainer = Depends(get_service_container),
@@ -542,7 +560,10 @@ def _build_test_plan(
     return {"test_plan": recs, "markdown": markdown, "summary": summary}
 
 
-@router.post("/v1/projects/{project_id}/branches/{branch}/test-recommendations")
+@router.post(
+    "/v1/projects/{project_id}/branches/{branch}/test-recommendations",
+    dependencies=[Depends(require_feature("feature_qa_oracle_test_recommendations"))],
+)
 async def get_test_recommendations(
     project_id: str,
     branch: str,
@@ -560,7 +581,10 @@ async def get_test_recommendations(
     )
 
 
-@router.get("/v1/projects/{project_id}/branches/{branch}/export-markdown")
+@router.get(
+    "/v1/projects/{project_id}/branches/{branch}/export-markdown",
+    dependencies=[Depends(require_feature("feature_qa_oracle_test_recommendations"))],
+)
 async def export_test_recommendations_markdown(
     project_id: str,
     branch: str,
@@ -577,7 +601,10 @@ async def export_test_recommendations_markdown(
     )
 
 
-@router.post("/v1/projects/{project_id}/branches/{branch}/mark-bugfix")
+@router.post(
+    "/v1/projects/{project_id}/branches/{branch}/mark-bugfix",
+    dependencies=[Depends(require_feature("feature_qa_oracle_test_recommendations"))],
+)
 async def mark_branch_as_bugfix(
     project_id: str,
     branch: str,
@@ -633,7 +660,10 @@ async def mark_branch_as_bugfix(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/v1/projects/{project_id}/environment-comparison")
+@router.post(
+    "/v1/projects/{project_id}/environment-comparison",
+    dependencies=[Depends(require_feature("feature_qa_oracle_env_comparison"))],
+)
 async def compare_environments(
     project_id: str,
     request: EnvironmentComparisonRequest,

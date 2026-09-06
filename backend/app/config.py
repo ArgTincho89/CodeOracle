@@ -21,6 +21,14 @@ class Settings:
     )
     allowed_repository_roots: tuple[Path, ...] = (project_root, data_dir / "repos")
 
+    # QA Oracle feature flags (togglable via env without a redeploy). When a flag
+    # is off the corresponding endpoints return 404.
+    feature_qa_oracle_impact_analysis: bool = True
+    feature_qa_oracle_contract_analysis: bool = True
+    feature_qa_oracle_test_recommendations: bool = True
+    feature_qa_oracle_env_comparison: bool = True
+    feature_qa_oracle_dashboard: bool = True
+
     @staticmethod
     def from_env() -> "Settings":
         defaults = Settings()
@@ -30,7 +38,19 @@ class Settings:
             defaults,
             cors_origins=origins or defaults.cors_origins,
             allowed_repository_roots=roots or defaults.allowed_repository_roots,
+            feature_qa_oracle_impact_analysis=_flag("FEATURE_QA_ORACLE_IMPACT_ANALYSIS", defaults.feature_qa_oracle_impact_analysis),
+            feature_qa_oracle_contract_analysis=_flag("FEATURE_QA_ORACLE_CONTRACT_ANALYSIS", defaults.feature_qa_oracle_contract_analysis),
+            feature_qa_oracle_test_recommendations=_flag("FEATURE_QA_ORACLE_TEST_RECOMMENDATIONS", defaults.feature_qa_oracle_test_recommendations),
+            feature_qa_oracle_env_comparison=_flag("FEATURE_QA_ORACLE_ENV_COMPARISON", defaults.feature_qa_oracle_env_comparison),
+            feature_qa_oracle_dashboard=_flag("FEATURE_QA_ORACLE_DASHBOARD", defaults.feature_qa_oracle_dashboard),
         )
+
+
+def _flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() not in {"0", "false", "no", "off"}
 
 
 settings = Settings.from_env()

@@ -14,7 +14,8 @@
 - **Unit 12**: **Phase 2 complete** — ContractChangeClassifier (2.1), DeprecationDetector (2.2), ExternalAPIChangeDetector (2.3), Phase 2 wired into `ImpactAnalysisService` response + container (2.4), Phase 2 tests (2.5).
 - **Unit 13**: **Phase 3 complete** — ConfidenceScorer (3.1), BugFixDetector (3.2), DefectHistoryService (3.3), TestRecommendationEngine (3.4), MarkdownExporter (3.5), 3 API endpoints (3.6/3.7/3.8), Phase 3 tests (3.9). Real Phase 3 services wired into `ServiceContainer`.
 - **Unit 14**: **Phase 4 complete** — RiskAssessmentScorer (4.2), EnvironmentComparisonService (4.1), `POST /environment-comparison` (4.3), Phase 4 tests (4.4). All real services now wired; `qa_oracle_services.py` stub module no longer imported anywhere.
-- **Unit 15 (this batch)**: **Phase 5 complete** — React dashboard (`frontend/src/qa-oracle/`): 4 view components (5.1–5.4), Dashboard shell + tab nav (5.5), API client + hooks (5.6), styles + a11y (5.7), Vitest suite (5.8, 16 tests). Frontend `npm run build` + `npm test` + `npm audit` all green.
+- **Unit 15**: **Phase 5 complete** — React dashboard (`frontend/src/qa-oracle/`): 4 view components (5.1–5.4), Dashboard shell + tab nav (5.5), API client + hooks (5.6), styles + a11y (5.7), Vitest suite (5.8, 16 tests). Frontend `npm run build` + `npm test` + `npm audit` all green.
+- **Unit 16 (this batch)**: **Phase 6 — docs (6.1) + deploy prep (6.2)**. Feature flags (`FEATURE_QA_ORACLE_*`) + `require_feature` route dependency (404 when off); 5 docs (`API_REFERENCE`, `QA_USER_GUIDE`, `QA_ORACLE_ARCHITECTURE` w/ Mermaid, `DEPLOYMENT_RUNBOOK`, `DECISION_LOG`) + `PHASE_QA_REPORT` scaffold for 6.3. 4 feature-flag tests. **6.3 (manual E2E on 10 branches) stays pending — automated portion done.**
 
 ## Mode
 
@@ -429,16 +430,40 @@ All under `frontend/src/qa-oracle/`.
 - Task 1.12: Phase 1 Validation (Manual QA) — pending manual work
 - Phase 6: 6.1 Documentation · 6.2 Deployment Preparation · 6.3 E2E Testing & Manual QA
 
+## Phase 6 Implementation Notes (Unit 16)
+
+- **6.2 Feature flags**: 5 booleans on `Settings` (`feature_qa_oracle_*`), parsed from
+  `FEATURE_QA_ORACLE_*` env vars at startup (`0/false/no/off` → off). `require_feature(flag)`
+  FastAPI dependency added to the 6 QA Oracle route decorators — returns
+  `404 {"detail": "feature disabled"}` when off. Monitoring targets, canary sequence, rollback
+  ("set flag, restart") and the deployment checklist are documented (not wired to a metrics
+  backend — that's infra-specific).
+- **6.1 Docs** (`docs/`): `API_REFERENCE.md` (all 6 endpoints + examples), `QA_USER_GUIDE.md`
+  (QA-engineer how-to + troubleshooting), `QA_ORACLE_ARCHITECTURE.md` (Mermaid data-flow + ER +
+  service table), `DEPLOYMENT_RUNBOOK.md` (env vars, deploy steps, health checks, canary,
+  rollback), `DECISION_LOG.md` (7 ADRs).
+- **6.3**: automated portion covered (perf checks in the BFS/pagination tests, end-to-end
+  pipeline tests, feature-flag tests, frontend build/test/audit). `docs/PHASE_QA_REPORT.md`
+  scaffolds the manual part (10-branch accuracy spot-check, perf benchmarks on a real 10k-node
+  graph, usability) — **needs a QA engineer**, task stays `[ ]`.
+- **6.2 tests**: `test_feature_flags.py` (4 — impact/recs/env endpoints 404 when their flag is
+  off; env-var parsing).
+
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 15 — Phase 5 (React dashboard), Tasks 5.1–5.8
-- Boundary: `frontend/src/qa-oracle/*` (api, hooks, 4 views, dashboard, styles, 6 test files),
-  `App.tsx` toggle, `package.json` + Vitest config, doc sync. No backend changes.
-- Estimated review budget impact: ~1,400 authored lines (mostly TSX + tests).
+- Current work unit: Unit 16 — Phase 6 docs + deploy prep (Tasks 6.1, 6.2; 6.3 partial)
+- Boundary: `app/config.py` flags + `routes.py` `require_feature`, `test_feature_flags.py`,
+  6 doc files, doc sync. No behavioural change to the analysis pipeline.
+- Estimated review budget impact: ~200 code lines + docs.
 
 ## Status
 
-44 / 46 tasks complete (1.12 pending manual). **Backend (Phases 0–4) and frontend (Phase 5) are
-both complete.** Full backend suite green (~285 tests); frontend `build` + `test` + `audit` green
-(16 tests). Remaining: **Phase 6** (docs / deploy prep / E2E) and the manual Phase 1 QA (1.12).
+**44 / 46 tasks complete.** Only the two manual-QA tasks remain: **1.12** (Phase 1 accuracy on
+5 real branches) and **6.3** (E2E accuracy on 10 real branches + perf benchmarks + usability) —
+both need a QA engineer with real CodeOracle branches; their automated portions are done and
+`docs/PHASE_1_QA_REPORT.md` / `docs/PHASE_QA_REPORT.md` scaffold them.
+
+The `qa-oracle-code-impact-analysis` change is **implementation-complete**: full backend
+(Phases 0–4, ~273 tests green) + React dashboard (Phase 5, 16 tests green) + feature flags +
+documentation. Ready for `sdd-verify` / manual QA / archive.
