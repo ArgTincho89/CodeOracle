@@ -4,7 +4,8 @@
 
 - **Unit 1-3** (see git history / prior progress): Phase 0 (Tasks 0.1-0.4), Phase 1 base utilities (Task 1.4 Confidence Calculator, Task 1.1 Git Differ Service).
 - **Unit 4**: Phase 1 — Symbol Extractor Service (Task 1.2) + Symbol Change Detector (Task 1.3).
-- **Unit 5 (this batch)**: post-review fixes (timestamp defaults, `removed`/`deleted` vocab, doc sync) + Phase 1 — BFS Traversal Engine (Task 1.5) + new follow-up Task 1.5a (call-site extraction, not started).
+- **Unit 5**: post-review fixes (timestamp defaults, `removed`/`deleted` vocab, doc sync) + Phase 1 — BFS Traversal Engine (Task 1.5) + new follow-up Task 1.5a (call-site extraction, not started).
+- **Unit 6 (this batch)**: Phase 1 — Pagination Engine (Task 1.6).
 
 ## Mode
 
@@ -150,10 +151,23 @@ Not applicable — strict_tdd is false for this project.
 - Not addressed (tracked): `BranchImpactAnalysis.from_dict` drops `computed_at`/`cached_until`
   (relevant to Task 1.7); `Test*`-prefixed non-test classes still emit pytest collection warnings.
 
+## Task 1.6 Implementation Notes (Unit 6)
+
+- `PaginationEngine` created in `backend/app/services/pagination_service.py`.
+- `PaginationEngine.paginate(items, page=1, page_size=100) -> tuple[list, PaginationInfo]` (staticmethod).
+- `PaginationInfo = namedtuple(page, page_size, total, total_pages, has_next)` — fields match
+  `app.schemas.PaginationSchema` exactly (`PaginationSchema(**info._asdict())` asserted in tests).
+- `page < 1` → `ValueError`. `page_size` outside `[MIN_PAGE_SIZE=10, MAX_PAGE_SIZE=500]` clamped
+  with `logger.warning`. `total_pages = ceil(total / page_size)` (0 for empty). `has_next = page < total_pages`.
+- A `page` beyond the last returns `[]` (Python slice semantics), not an error.
+- Pure list slicing — O(page_size) per call, no full copy of the input.
+- Tests: `backend/tests/test_pagination_service.py` — 13 tests (first/middle/last page, 50-page
+  round-trip concatenation == original, page-past-end, empty input, defaults, page<1 rejected,
+  clamp low/high + no-clamp-in-range via `caplog`, 100k-item perf < 0.5s, `PaginationSchema` interop).
+
 ## Remaining Tasks
 
 - Task 1.5a: Call-Site Extraction & Call Edges (NEW — unblocks 1.5 on real data)
-- Task 1.6: Pagination Engine
 - Task 1.7: Cache Manager
 - Task 1.8: Async Job Queue
 - Task 1.9: ImpactAnalysisService (Orchestrator) — also wires real Phase 1 services into the container
@@ -165,15 +179,13 @@ Not applicable — strict_tdd is false for this project.
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 5 — post-review fixes + BFS Traversal Engine (Task 1.5) + Task 1.5a definition
-- Boundary: this slice adds `bfs_traversal_engine_service.py` + its tests, corrects the QA Oracle
-  ORM timestamp defaults + `change_type` vocabulary, and syncs SDD artifacts. No pagination, cache,
+- Current work unit: Unit 6 — Pagination Engine (Task 1.6)
+- Boundary: this slice adds `pagination_service.py` + its tests and marks Task 1.6 done. No cache,
   async, orchestrator, API endpoint, or call-site extraction.
-- Estimated review budget impact: ~340 authored lines (1 service + 1 test file + small model/schema
-  deltas + doc sync).
+- Estimated review budget impact: ~200 authored lines (1 service + 1 test file + doc sync).
 
 ## Status
 
-10 / 46 tasks complete for the change (Task 1.5a added). Phase 0 complete (0.1–0.4);
-Phase 1 done: 1.1–1.4 (symbol analysis + base utils) + 1.5 (BFS engine, algorithm only).
-Full backend suite green. Next: Task 1.5a (call edges) or Task 1.6 (pagination).
+11 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
+Phase 1 done: 1.1–1.4 (symbol analysis + base utils), 1.5 (BFS engine, algorithm only), 1.6 (pagination).
+Full backend suite green. Next: Task 1.5a (call edges) or Task 1.7 (Cache Manager).

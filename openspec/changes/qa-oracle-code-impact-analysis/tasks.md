@@ -516,7 +516,7 @@ empty closure on real data.
 
 ---
 
-- [ ] Task 1.6: Pagination Engine
+- [x] Task 1.6: Pagination Engine
 
 **Objective**: Implement pagination for large result sets (1000+ impact nodes).
 
@@ -543,6 +543,17 @@ empty closure on real data.
 - ✅ Pagination math correct (off-by-one errors eliminated)
 - ✅ All tests pass
 - ✅ Handles large result sets without memory bloat
+
+> **Implementation note**: `backend/app/services/pagination_service.py` —
+> `PaginationEngine.paginate(items, page=1, page_size=100) -> (list, PaginationInfo)`.
+> `PaginationInfo` is a namedtuple whose fields match `PaginationSchema`
+> one-for-one (`PaginationSchema(**info._asdict())` verified in tests).
+> `page < 1` raises `ValueError`; `page_size` outside `[10, 500]` is clamped with
+> a logged warning; a `page` past the last page returns `[]` (not an error).
+> `total_pages` is `0` for an empty list. Tests:
+> `backend/tests/test_pagination_service.py` (13 tests incl. first/middle/last
+> page, full round-trip concatenation over 50 pages, clamp low/high, 100k-item
+> perf < 0.5s, schema interop).
 
 **Estimated Effort**: 6 hours
 
