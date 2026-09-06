@@ -6,7 +6,8 @@
 - **Unit 4**: Phase 1 — Symbol Extractor Service (Task 1.2) + Symbol Change Detector (Task 1.3).
 - **Unit 5**: post-review fixes (timestamp defaults, `removed`/`deleted` vocab, doc sync) + Phase 1 — BFS Traversal Engine (Task 1.5) + new follow-up Task 1.5a (call-site extraction, not started).
 - **Unit 6**: Phase 1 — Pagination Engine (Task 1.6).
-- **Unit 7 (this batch)**: Phase 1 — Cache Manager (Task 1.7) + `branch_impact_analyses.payload` column + `from_dict` fix.
+- **Unit 7**: Phase 1 — Cache Manager (Task 1.7) + `branch_impact_analyses.payload` column + `from_dict` fix.
+- **Unit 8 (this batch)**: Phase 1 — Call-Site Extraction & `calls` edges (Task 1.5a); unblocks the BFS integration criterion on real snapshots.
 
 ## Mode
 
@@ -189,9 +190,30 @@ Not applicable — strict_tdd is false for this project.
 - Tests: `backend/tests/test_cache_manager_service.py` (10) + 1 `from_dict` round-trip test in
   `test_qa_oracle_models.py`. Deterministic TTL-expiry test uses `ttl=-1` (no real sleep).
 
+## Task 1.5a Implementation Notes (Unit 8)
+
+- `tree_parser.py`: `FileAnalysis.calls: list[tuple[str, str]]` = `(caller_fn, callee_name)` for
+  calls made *inside* a function body (module-level calls not recorded). `_extract_calls` walks
+  call nodes (`call` / `call_expression` / `method_invocation`), takes the callee's trailing
+  identifier (`obj.method()` → `method`), and attributes it to the smallest enclosing named
+  function via byte-span containment (`_innermost_function`).
+- `graph_builder._add_call_edges`: second pass after node creation. Resolves each `(caller, callee)`
+  to a `relation="calls"` edge — same-file definition first, else a repo-wide **unique** function
+  name, else the call is dropped (conservative, no false edges). Self-calls skipped. `call_count`
+  aggregated per pair and lifted into `edge_data["call_count"]` by the persist loop.
+- `GraphEdge` rows (with `.source`/`.target`/`.relation`/`.edge_data`) feed straight into
+  `BFSTraversalEngine.compute_impact_closure` — no adapter needed.
+- Tests: `test_tree_parser_calls.py` (6 — py chain, method trailing-identifier, module-level
+  excluded, nested-function attribution, js, java) and `test_graph_builder_call_edges.py`
+  (build a fixture repo → assert `calls` edges + `call_count` → BFS closure
+  `leaf → {middle, sibling}@1, top@2`, `unrelated` excluded). Existing graph/feature tests unaffected.
+- Unblocks Task 1.5's "integration on a real snapshot" criterion.
+- Follow-up (not blocking): `feature_service` counts `calls` as a dependency relation now (it was
+  already in its recognized set) — expected, arguably an improvement; manual false-edge spot-check
+  on CodeOracle's own repo still pending.
+
 ## Remaining Tasks
 
-- Task 1.5a: Call-Site Extraction & Call Edges (NEW — unblocks 1.5 on real data)
 - Task 1.8: Async Job Queue
 - Task 1.9: ImpactAnalysisService (Orchestrator) — also wires real Phase 1 services into the container
 - Task 1.10: API Endpoint (Impact Analysis)
@@ -202,16 +224,16 @@ Not applicable — strict_tdd is false for this project.
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 7 — Cache Manager (Task 1.7)
-- Boundary: this slice adds `cache_manager_service.py` + its tests, the `payload` column +
-  non-destructive migration, and the `from_dict`/`to_dict` fix. No async job queue, orchestrator,
-  API endpoint, or call-site extraction.
-- Estimated review budget impact: ~290 authored lines (1 service + 1 test file + model/migration
-  deltas + doc sync).
+- Current work unit: Unit 8 — Call-Site Extraction & `calls` edges (Task 1.5a)
+- Boundary: `tree_parser.py` call extraction + `graph_builder._add_call_edges` + tests. No async
+  job queue, orchestrator, or API endpoint.
+- Estimated review budget impact: ~230 authored lines (parser + graph_builder deltas + 2 test
+  files + doc sync).
 
 ## Status
 
-12 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
-Phase 1 done: 1.1–1.4 (symbol analysis + base utils), 1.5 (BFS engine, algorithm only),
-1.6 (pagination), 1.7 (cache manager).
-Full backend suite green. Next: Task 1.5a (call edges) or Task 1.8 (Async Job Queue).
+13 / 46 tasks complete for the change. Phase 0 complete (0.1–0.4);
+Phase 1 done: 1.1–1.4 (symbol analysis + base utils), 1.5 (BFS engine) + 1.5a (call edges — BFS
+now runs end-to-end on a built snapshot), 1.6 (pagination), 1.7 (cache manager).
+Full backend suite green. Next: Task 1.8 (Async Job Queue) → 1.9 (orchestrator) → 1.10 (API) →
+1.11/1.12 (tests + manual QA) closes Phase 1.

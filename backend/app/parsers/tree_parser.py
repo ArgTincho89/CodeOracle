@@ -19,6 +19,21 @@ LANGUAGE_BY_EXTENSION = {
 
 LANGUAGE_NAMES = {"python", "javascript", "typescript", "java"}
 
+# Tree-sitter node types used for call-site extraction (Task 1.5a).
+_CALL_NODE_TYPES = {
+    "python": {"call"},
+    "javascript": {"call_expression"},
+    "typescript": {"call_expression"},
+    "java": {"method_invocation"},
+}
+_FUNC_DEF_TYPES = {
+    "python": {"function_definition"},
+    "javascript": {"function_declaration", "method_definition"},
+    "typescript": {"function_declaration", "method_definition"},
+    "java": {"method_declaration", "constructor_declaration"},
+}
+_IDENT_TYPES = {"identifier", "field_identifier", "property_identifier", "name"}
+
 
 @dataclass
 class Symbol:
@@ -35,6 +50,9 @@ class FileAnalysis:
     imports: list[str] = field(default_factory=list)
     classes: list[str] = field(default_factory=list)
     functions: list[str] = field(default_factory=list)
+    # (caller_function_name, callee_name) pairs for calls made inside a function
+    # body. Module-level calls are not recorded (no function-node caller).
+    calls: list[tuple[str, str]] = field(default_factory=list)
     symbols: list[Symbol] = field(default_factory=list)
     size_bytes: int = 0
     lines: int = 0
@@ -70,6 +88,7 @@ class TreeSitterParser:
         imports = self._extract_imports(root, language_name)
         classes = self._extract_classes(root, language_name)
         functions = self._extract_functions(root, language_name)
+        calls = self._extract_calls(root, language_name)
         symbols = [
             Symbol(name=name, kind="class", start_line=start, end_line=end)
             for name, start, end in classes
@@ -84,6 +103,7 @@ class TreeSitterParser:
             imports=imports,
             classes=[name for name, _, _ in classes],
             functions=[name for name, _, _ in functions],
+            calls=calls,
             symbols=symbols,
             size_bytes=len(source.encode("utf-8")),
             lines=source.count("\n") + (1 if source else 0),
@@ -167,6 +187,75 @@ class TreeSitterParser:
                 value = child.text.decode("utf-8", errors="ignore").strip()
                 if value:
                     return value
+        return None
+
+    def _extract_calls(self, node, language_name: str) -> list[tuple[str, str]]:
+        """Return (caller_function, callee_name) pairs for in-function calls.
+
+        Best-effort: the callee is the trailing identifier of the call target
+        (``obj.method()`` -> ``method``), and a call is attributed to the
+        smallest enclosing named function/method.
+        """
+        func_types = _FUNC_DEF_TYPES.get(language_name, set())
+        call_types = _CALL_NODE_TYPES.get(language_name, set())
+        if not func_types or not call_types:
+            return []
+
+        functions: list[tuple[int, int, str]] = []
+        for candidate in self._walk(node):
+            if candidate.type in func_types:
+                name = self._extract_node_name(candidate)
+                if name:
+                    functions.append(
+                        (candidate.start_byte, candidate.end_byte, name)
+                    )
+        if not functions:
+            return []
+
+        calls: list[tuple[str, str]] = []
+        for candidate in self._walk(node):
+            if candidate.type not in call_types:
+                continue
+            callee = self._callee_name(candidate, language_name)
+            if not callee:
+                continue
+            caller = self._innermost_function(candidate, functions)
+            if caller is not None:
+                calls.append((caller, callee))
+        return calls
+
+    @staticmethod
+    def _innermost_function(
+        node, functions: list[tuple[int, int, str]]
+    ) -> str | None:
+        start, end = node.start_byte, node.end_byte
+        best_name: str | None = None
+        best_span: int | None = None
+        for f_start, f_end, name in functions:
+            if f_start <= start and end <= f_end:
+                span = f_end - f_start
+                if best_span is None or span < best_span:
+                    best_span, best_name = span, name
+        return best_name
+
+    def _callee_name(self, call_node, language_name: str) -> str | None:
+        if language_name == "java":
+            name = call_node.child_by_field_name("name")
+            if name is not None:
+                return name.text.decode("utf-8", errors="ignore").strip() or None
+            return None
+        target = call_node.child_by_field_name("function")
+        if target is None:
+            return None
+        return self._trailing_identifier(target)
+
+    @staticmethod
+    def _trailing_identifier(node) -> str | None:
+        if node.type in _IDENT_TYPES:
+            return node.text.decode("utf-8", errors="ignore").strip() or None
+        for child in reversed(node.children):
+            if child.type in _IDENT_TYPES:
+                return child.text.decode("utf-8", errors="ignore").strip() or None
         return None
 
     def _walk(self, node) -> Iterable:

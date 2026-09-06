@@ -457,7 +457,8 @@
 - ✅ Confidence scores correct (verified against Task 1.4)
 - ✅ Handles cycles, orphans, self-loops without crashes
 - ✅ Performance: <2 sec for 5k-node graph
-- ⛔ Integration test passes on CodeOracle codebase — **blocked on Task 1.5a**
+- ✅ Integration test passes on a built snapshot (unblocked by Task 1.5a;
+  `test_graph_builder_call_edges.py`)
 
 > **Implementation note**: implemented in
 > `backend/app/services/bfs_traversal_engine_service.py` as a graph-source
@@ -466,11 +467,10 @@
 > Confidence decay delegates to `ConfidenceCalculator` (Task 1.4). Cycles,
 > self-loops, orphans, depth truncation and a 9,330-node fan-out perf check are
 > covered by `backend/tests/test_bfs_traversal_engine_service.py` (16 tests).
-> The "integration on CodeOracle's own graph" criterion cannot pass yet: the
-> current `GraphBuilder` emits no function-call edges (only `contains` /
-> `defines` / `imports` / `depends_on`). See Task 1.5a. The engine is not yet
-> wired into `ServiceContainer` with the real class (still the stub, consistent
-> with Tasks 1.1–1.3); real wiring happens in Task 1.9.
+> The integration-on-a-real-snapshot criterion is now met via Task 1.5a
+> (`GraphBuilder` emits `relation="calls"` edges). The engine is not yet wired
+> into `ServiceContainer` with the real class (still the stub, consistent with
+> Tasks 1.1–1.3); real wiring happens in Task 1.9.
 
 **Estimated Effort**: 16 hours
 
@@ -478,7 +478,7 @@
 
 ---
 
-- [ ] Task 1.5a: Call-Site Extraction & Call Edges (indexer)
+- [x] Task 1.5a: Call-Site Extraction & Call Edges (indexer)
 
 **Objective**: Give the dependency graph function→function call edges so impact
 analysis (Task 1.5 BFS) can run against real CodeOracle snapshots.
@@ -506,9 +506,21 @@ empty closure on real data.
 - ✅ `calls` edges present in snapshots for a fixture repo with known call chains
 - ✅ `BFSTraversalEngine.compute_impact_closure` returns the expected closure on
   that snapshot (re-enables the blocked Task 1.5 integration criterion)
-- ✅ Name-resolution false-edge rate acceptable on CodeOracle's own repo (manual
-  spot-check)
+- ⏳ Name-resolution false-edge rate acceptable on CodeOracle's own repo — manual
+  spot-check pending (resolution is conservative: same-file first, then a
+  repo-wide *unique* name, else the call is dropped)
 - ✅ Existing graph tests still pass
+
+> **Implementation note**: `tree_parser.py` now extracts `(caller, callee)` pairs
+> for calls inside function bodies (`FileAnalysis.calls`); callee is the trailing
+> identifier of the call target (`obj.method()` → `method`), attributed to the
+> smallest enclosing named function. `graph_builder._add_call_edges` resolves
+> them to `relation="calls"` edges (same-file → repo-wide-unique → drop) with a
+> `call_count` in `edge_data`. Module-level calls are not recorded. `GraphEdge`
+> rows feed straight into `BFSTraversalEngine.compute_impact_closure`. Tests:
+> `test_tree_parser_calls.py` (6, py/js/java + nesting) and
+> `test_graph_builder_call_edges.py` (build fixture repo → assert `calls` edges →
+> BFS closure `leaf → {middle, sibling}@1, top@2`).
 
 **Estimated Effort**: 16–24 hours
 

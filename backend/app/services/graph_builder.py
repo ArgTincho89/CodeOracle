@@ -131,10 +131,14 @@ class GraphBuilder:
                     self._add_node(session, snapshot, repository, graph, external_id, "external", dep.name,
                                    file_path=dep.file_path, is_external=True,
                                    node_data={"kind": dep.kind, "evidence": dep.evidence, "line": dep.line})
+                self._add_call_edges(graph, analyses, source_root)
                 for source, target, data in graph.edges(data=True):
+                    relation = data.get("relation", "depends_on")
+                    edge_data: dict[str, Any] = {"data": json.dumps(data, sort_keys=True)}
+                    if relation == "calls" and "call_count" in data:
+                        edge_data["call_count"] = data["call_count"]
                     session.add(GraphEdge(snapshot_id=snapshot.id, repository_id=repository.id, source=source,
-                                          target=target, relation=data.get("relation", "depends_on"),
-                                          edge_data={"data": json.dumps(data, sort_keys=True)}))
+                                          target=target, relation=relation, edge_data=edge_data))
                 snapshot.status, snapshot.completeness = ("ok" if commit_sha == "working-tree" else status), status
                 snapshot.updated_at = datetime.now(timezone.utc)
                 session.commit()
@@ -195,6 +199,43 @@ class GraphBuilder:
         session.add(CodeNode(snapshot_id=snapshot.id, repository_id=repository.id, node_id=node_id,
                              node_type=node_type, label=label, file_path=file_path, symbol_name=symbol_name,
                              is_external=is_external, node_data=node_data or {}))
+
+    def _add_call_edges(self, graph, analyses, source_root: Path) -> None:
+        """Add best-effort function -> function ``calls`` edges (Task 1.5a).
+
+        Callee resolution is conservative: same-file definition first, then a
+        repo-wide *unique* function name; ambiguous or unresolved callees are
+        skipped so the graph does not gain false edges.
+        """
+        name_index: dict[str, list[str]] = {}
+        per_file: list[tuple[str, set[str], list[tuple[str, str]]]] = []
+        for analysis in analyses:
+            rel = Path(analysis.path).relative_to(source_root).as_posix()
+            local = set(analysis.functions)
+            for function_name in local:
+                name_index.setdefault(function_name, []).append(f"function:{rel}:{function_name}")
+            per_file.append((rel, local, list(getattr(analysis, "calls", []))))
+
+        for rel, local, calls in per_file:
+            counts: dict[tuple[str, str], int] = {}
+            for caller, callee in calls:
+                if caller not in local:
+                    continue
+                caller_id = f"function:{rel}:{caller}"
+                if callee in local:
+                    callee_id = f"function:{rel}:{callee}"
+                else:
+                    candidates = name_index.get(callee, [])
+                    if len(candidates) != 1:
+                        continue
+                    callee_id = candidates[0]
+                if caller_id == callee_id:
+                    continue
+                if not (graph.has_node(caller_id) and graph.has_node(callee_id)):
+                    continue
+                counts[(caller_id, callee_id)] = counts.get((caller_id, callee_id), 0) + 1
+            for (caller_id, callee_id), count in counts.items():
+                graph.add_edge(caller_id, callee_id, relation="calls", call_count=count)
 
     def _parse_repository(self, root: Path):
         parser = RepositoryIndexer().parser
