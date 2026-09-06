@@ -13,7 +13,8 @@
 - **Unit 11**: Phase 1 — API endpoints (Task 1.10), Phase 1 test-suite consolidation (Task 1.11), QA report scaffold (Task 1.12 stays pending manual). **Phase 1 backend complete.**
 - **Unit 12**: **Phase 2 complete** — ContractChangeClassifier (2.1), DeprecationDetector (2.2), ExternalAPIChangeDetector (2.3), Phase 2 wired into `ImpactAnalysisService` response + container (2.4), Phase 2 tests (2.5).
 - **Unit 13**: **Phase 3 complete** — ConfidenceScorer (3.1), BugFixDetector (3.2), DefectHistoryService (3.3), TestRecommendationEngine (3.4), MarkdownExporter (3.5), 3 API endpoints (3.6/3.7/3.8), Phase 3 tests (3.9). Real Phase 3 services wired into `ServiceContainer`.
-- **Unit 14 (this batch)**: **Phase 4 complete** — RiskAssessmentScorer (4.2), EnvironmentComparisonService (4.1), `POST /environment-comparison` (4.3), Phase 4 tests (4.4). All real services now wired; `qa_oracle_services.py` stub module no longer imported anywhere.
+- **Unit 14**: **Phase 4 complete** — RiskAssessmentScorer (4.2), EnvironmentComparisonService (4.1), `POST /environment-comparison` (4.3), Phase 4 tests (4.4). All real services now wired; `qa_oracle_services.py` stub module no longer imported anywhere.
+- **Unit 15 (this batch)**: **Phase 5 complete** — React dashboard (`frontend/src/qa-oracle/`): 4 view components (5.1–5.4), Dashboard shell + tab nav (5.5), API client + hooks (5.6), styles + a11y (5.7), Vitest suite (5.8, 16 tests). Frontend `npm run build` + `npm test` + `npm audit` all green.
 
 ## Mode
 
@@ -392,24 +393,52 @@ Not applicable — strict_tdd is false for this project.
   (2 — delta added/removed/changed with fakes), `test_environment_comparison_api.py` (3 — 200 / 404 /
   422 via `dependency_overrides`).
 
+## Phase 5 Implementation Notes (Unit 15) — React frontend
+
+All under `frontend/src/qa-oracle/`.
+
+- **5.6 API + hooks**: `api.ts` — typed client (`analyzeImpact`, `getTestRecommendations`,
+  `exportMarkdownUrl`, `markBugfix`, `compareEnvironments`) over the Phase 1–4 endpoints;
+  `hooks/useQaOracle.ts` — `useImpactAnalysis` / `useTestRecommendations` /
+  `useEnvironmentComparison` returning `{data, loading, error, refetch}` with `AbortController`
+  cancellation.
+- **5.1 `BranchAnalysisView`**: header, distance/confidence range filters + reset, impacted-function
+  table, click-a-row details panel.
+- **5.2 `TestRecommendationsView`**: sort (confidence/type/effort), confidence + type filters
+  (drive the request), expandable rows with scenarios, "Copy as Markdown" (clipboard) + "Download
+  Markdown" (`export-markdown` endpoint).
+- **5.3 `EnvironmentComparisonView`**: two summary cards, GREEN/YELLOW/RED `RiskBadge` that expands
+  to counts, merged plan table with `new` / `changed` delta highlighting.
+- **5.4 `LearningLoopUI`**: form → `POST mark-bugfix`, shows updated-function list / error.
+- **5.5 `Dashboard.tsx`**: `QaOracleDashboard` shell — project/branch/baseline inputs, `role="tablist"`
+  nav across the four views. Mounted from `App.tsx` via a "QA Oracle" toggle (the legacy historical
+  dashboard is untouched).
+- **5.7 `styles.css`**: token-based palette (AA contrast), visible `:focus-visible` rings,
+  semantic tables with `<caption>`/`scope`, `role="status"` / `role="alert"` for async state,
+  responsive grid.
+- **5.8 tests**: added Vitest + @testing-library (Vitest 5, `npm audit` clean — Vitest 2 pinned a
+  vulnerable esbuild/vite, avoided). `vitest.config.ts` (jsdom), `src/test/setup.ts`, `test` script.
+  16 component tests across the 4 views + Dashboard + shared helpers.
+- Verified: `npm run build` (tsc strict + vite) ✅, `npm test` (16 pass) ✅, `npm audit` 0 vulns ✅.
+- Deferred vs. the task text: no 3D force-graph in `BranchAnalysisView` (table view instead — the
+  heavy `react-force-graph-3d` is already lazy-loaded in the legacy dashboard; a graph view can be
+  added later without changing the data flow). No routing lib (tab state is local).
+
 ## Remaining Tasks
 
 - Task 1.12: Phase 1 Validation (Manual QA) — pending manual work
-- Phase 5 (8, React frontend) · Phase 6 (3: docs / deploy prep / E2E)
+- Phase 6: 6.1 Documentation · 6.2 Deployment Preparation · 6.3 E2E Testing & Manual QA
 
 ## Workload / PR Boundary
 
 - Mode: stacked-to-main (chained PRs)
-- Current work unit: Unit 14 — Phase 4 (Multi-Environment Comparison), Tasks 4.1–4.4
-- Boundary: 2 new services + 1 API endpoint + container rewiring + 3 test files + doc sync.
-  No Phase 5+ work.
-- Estimated review budget impact: ~430 authored lines.
+- Current work unit: Unit 15 — Phase 5 (React dashboard), Tasks 5.1–5.8
+- Boundary: `frontend/src/qa-oracle/*` (api, hooks, 4 views, dashboard, styles, 6 test files),
+  `App.tsx` toggle, `package.json` + Vitest config, doc sync. No backend changes.
+- Estimated review budget impact: ~1,400 authored lines (mostly TSX + tests).
 
 ## Status
 
-36 / 46 tasks complete (1.12 pending manual). **The entire QA Oracle backend is complete
-(Phases 0–4).** branch → impact closure → contract/deprecation/external analysis → ranked test
-recommendations (+ defect learning) → Markdown export → multi-environment comparison + risk level.
-HTTP endpoints for every step. `ServiceContainer` wires only real implementations. Full backend
-suite green (~285 tests).
-Remaining: Phase 5 (React dashboard, 8 tasks) and Phase 6 (docs / deploy prep / E2E, 3 tasks).
+44 / 46 tasks complete (1.12 pending manual). **Backend (Phases 0–4) and frontend (Phase 5) are
+both complete.** Full backend suite green (~285 tests); frontend `build` + `test` + `audit` green
+(16 tests). Remaining: **Phase 6** (docs / deploy prep / E2E) and the manual Phase 1 QA (1.12).

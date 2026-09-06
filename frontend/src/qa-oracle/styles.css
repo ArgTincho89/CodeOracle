@@ -1,0 +1,240 @@
+/* QA Oracle dashboard — Phase 5, Task 5.7.
+   Semantic HTML + visible focus rings + WCAG-AA contrast on the palette below. */
+
+.qa-dashboard {
+  --qa-fg: #1c2333;
+  --qa-muted: #5b6478;
+  --qa-border: #d3d8e2;
+  --qa-accent: #1c4fd8;
+  --qa-bg: #ffffff;
+  --qa-bg-alt: #f4f6fb;
+  --qa-green-bg: #d8f2df;
+  --qa-green-fg: #1a6b32;
+  --qa-yellow-bg: #fdeecb;
+  --qa-yellow-fg: #7a5600;
+  --qa-red-bg: #fbdcdc;
+  --qa-red-fg: #9c1c1c;
+  color: var(--qa-fg);
+  font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  padding: 1rem;
+}
+
+.qa-header h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.4rem;
+}
+
+.qa-inputs,
+.qa-toolbar,
+.qa-actions,
+.qa-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.qa-inputs label,
+.qa-toolbar label,
+.qa-form label,
+.qa-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--qa-muted);
+}
+
+.qa-inputs input,
+.qa-form input[type='text'],
+.qa-toolbar select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--qa-border);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.qa-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 2px solid var(--qa-border);
+  margin: 1rem 0;
+}
+
+.qa-tab {
+  border: none;
+  background: none;
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  color: var(--qa-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+}
+
+.qa-tab--active {
+  color: var(--qa-accent);
+  border-bottom-color: var(--qa-accent);
+  font-weight: 600;
+}
+
+.qa-tab:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+tr:focus-visible {
+  outline: 2px solid var(--qa-accent);
+  outline-offset: 2px;
+}
+
+.qa-view h2 {
+  font-size: 1.15rem;
+  margin: 0 0 0.75rem;
+}
+
+.qa-status {
+  padding: 0.5rem 0.75rem;
+  background: var(--qa-bg-alt);
+  border-radius: 4px;
+}
+
+.qa-status--error {
+  background: var(--qa-red-bg);
+  color: var(--qa-red-fg);
+}
+
+.qa-summary {
+  color: var(--qa-muted);
+}
+
+.qa-branch-layout {
+  display: grid;
+  grid-template-columns: 180px 1fr 220px;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .qa-branch-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.qa-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+}
+
+.qa-table caption {
+  text-align: left;
+  color: var(--qa-muted);
+  padding-bottom: 0.25rem;
+}
+
+.qa-table th,
+.qa-table td {
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--qa-border);
+}
+
+.qa-table thead th {
+  background: var(--qa-bg-alt);
+}
+
+.qa-table tbody tr {
+  cursor: pointer;
+}
+
+.qa-table tbody tr:hover {
+  background: var(--qa-bg-alt);
+}
+
+.qa-row-detail td {
+  background: var(--qa-bg-alt);
+  cursor: default;
+}
+
+.qa-cards {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.qa-card {
+  border: 1px solid var(--qa-border);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  min-width: 200px;
+}
+
+.qa-card h3 {
+  margin: 0 0 0.5rem;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.15rem 0.75rem;
+  margin: 0;
+}
+
+dt {
+  color: var(--qa-muted);
+}
+
+dd {
+  margin: 0;
+}
+
+.qa-risk {
+  display: inline-block;
+  padding: 0.4rem 0.8rem;
+  border-radius: 999px;
+  font-weight: 700;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+}
+
+.qa-risk--green {
+  background: var(--qa-green-bg);
+  color: var(--qa-green-fg);
+}
+
+.qa-risk--yellow {
+  background: var(--qa-yellow-bg);
+  color: var(--qa-yellow-fg);
+}
+
+.qa-risk--red {
+  background: var(--qa-red-bg);
+  color: var(--qa-red-fg);
+}
+
+.qa-risk-block {
+  margin: 1rem 0;
+}
+
+.qa-risk-detail {
+  margin-top: 0.5rem;
+}
+
+.qa-delta-new td {
+  background: var(--qa-green-bg);
+}
+
+.qa-delta-changed td {
+  background: var(--qa-yellow-bg);
+}
+
+.qa-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

@@ -25,6 +25,7 @@ import {
   type SyncStatus,
 } from './api';
 import type { ForceGraphMethods } from 'react-force-graph-3d';
+import { QaOracleDashboard } from './qa-oracle/Dashboard';
 
 type NodeItem = {
   id: string;
@@ -125,6 +126,7 @@ const ForceGraph3D = lazy(() => import('react-force-graph-3d')) as typeof import
 export default function App() {
   const [repoPath, setRepoPath] = useState(DEFAULT_REPO);
   const [projectName, setProjectName] = useState('');
+  const [oracleView, setOracleView] = useState(false);
   const [nodes, setNodes] = useState<NodeItem[]>([]);
   const [edges, setEdges] = useState<EdgeItem[]>([]);
   const [risk, setRisk] = useState<RiskSummary | null>(null);
@@ -588,6 +590,17 @@ const saveProject = async () => {
     };
   }, [selectedNode, graphData]);
 
+  if (oracleView) {
+    return (
+      <main className="app-shell">
+        <button className="secondary-button" onClick={() => setOracleView(false)}>
+          ← CodeOracle histórico
+        </button>
+        <QaOracleDashboard defaultProjectId={selectedProject} />
+      </main>
+    );
+  }
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -596,6 +609,7 @@ const saveProject = async () => {
           <h1>CodeOracle</h1>
         </div>
         <div className="action-stack">
+          <button className="secondary-button" onClick={() => setOracleView(true)}>QA Oracle</button>
           <button className="secondary-button" onClick={saveProject}>Guardar proyecto</button>
           <button className="secondary-button" onClick={() => bootstrapHistory()}>Cargar historial</button>
            <button className="primary-button" onClick={() => void analyzeCurrentProject()} disabled={analyzing || !selectedProject}>
