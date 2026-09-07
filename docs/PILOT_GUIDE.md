@@ -58,7 +58,7 @@ The compose file mounts the CodeOracle checkout at `/workspace`, exposes ports `
 
 ## Safe repository roots
 
-Repository registration resolves the path, verifies that it is a Git repository, and rejects paths outside `CODEORACLE_ALLOWED_REPOSITORY_ROOTS`.
+Repository registration resolves the path and verifies that it is a Git repository. The `CODEORACLE_ALLOWED_REPOSITORY_ROOTS` allowlist is **opt-in**: when it is unset (the local-first default) any existing Git repo path is accepted; set it only when you want to restrict which paths the backend may point `git` at (e.g. a shared deployment). It is `os.pathsep`-separated and read at startup — restart the backend after changing it.
 
 The checked-in `.env.example` contains:
 

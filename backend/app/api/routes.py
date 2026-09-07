@@ -51,6 +51,8 @@ from app.config import settings
 
 def _authorized_repo_path(repo_path: str) -> str:
     candidate = Path(repo_path).expanduser().resolve()
+    if not settings.enforce_repo_allowlist:
+        return str(candidate)
     roots = tuple(Path(root).expanduser().resolve() for root in settings.allowed_repository_roots)
     if not any(candidate == root or root in candidate.parents for root in roots):
         raise ValueError("Repository path is outside configured allowed roots. Configure CODEORACLE_ALLOWED_REPOSITORY_ROOTS.")

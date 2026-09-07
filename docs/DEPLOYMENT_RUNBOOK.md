@@ -12,7 +12,7 @@
 | Var | Default | Purpose |
 |---|---|---|
 | `CODEORACLE_CORS_ORIGINS` | localhost:5173/5174 | comma-separated allowed origins |
-| `CODEORACLE_ALLOWED_REPOSITORY_ROOTS` | repo root, `data/repos` | `os.pathsep`-separated roots |
+| `CODEORACLE_ALLOWED_REPOSITORY_ROOTS` | *(unset)* | `os.pathsep`-separated roots. **Opt-in**: when unset (local-first default) any existing git repo path is accepted; when set, only paths under these roots are. |
 | `FEATURE_QA_ORACLE_IMPACT_ANALYSIS` | `true` | gate Phase 1/2 endpoints |
 | `FEATURE_QA_ORACLE_CONTRACT_ANALYSIS` | `true` | reserved (Phase 2 is folded into the impact response) |
 | `FEATURE_QA_ORACLE_TEST_RECOMMENDATIONS` | `true` | gate Phase 3 endpoints |

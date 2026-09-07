@@ -321,12 +321,13 @@ class ProjectRegistry:
         candidate = Path(repo_path).expanduser().resolve()
         if not candidate.exists():
             raise FileNotFoundError(f"Repository path does not exist: {repo_path}")
-        roots = tuple(Path(root).expanduser().resolve() for root in settings.allowed_repository_roots)
-        if self.data_dir != settings.data_dir:
-            roots += (self.data_dir.parent.resolve(),)
-        if not any(candidate == root or root in candidate.parents for root in roots):
-            allowed = ", ".join(str(root) for root in roots)
-            raise ValueError(f"Repository path is outside configured allowed roots. Allowed roots: {allowed}")
+        if settings.enforce_repo_allowlist:
+            roots = tuple(Path(root).expanduser().resolve() for root in settings.allowed_repository_roots)
+            if self.data_dir != settings.data_dir:
+                roots += (self.data_dir.parent.resolve(),)
+            if not any(candidate == root or root in candidate.parents for root in roots):
+                allowed = ", ".join(str(root) for root in roots)
+                raise ValueError(f"Repository path is outside configured allowed roots. Allowed roots: {allowed}")
         result = subprocess.run(
             ["git", "-C", str(candidate), "rev-parse", "--show-toplevel"],
             capture_output=True,

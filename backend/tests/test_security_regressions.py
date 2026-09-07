@@ -36,17 +36,35 @@ def test_safe_archive_extraction_rejects_unsafe_entries(tmp_path: Path, entry_ty
             safe_extract_tar(archive, tmp_path / "root")
 
 
-def test_api_rejects_repository_paths_outside_allowlist(monkeypatch, tmp_path: Path) -> None:
+def test_api_rejects_repository_paths_outside_allowlist_when_enforced(monkeypatch, tmp_path: Path) -> None:
     allowed = tmp_path / "allowed"
     forbidden = tmp_path / "forbidden"
     allowed.mkdir()
     forbidden.mkdir()
-    monkeypatch.setattr(routes, "settings", SimpleNamespace(allowed_repository_roots=(allowed,)))
+    # The allowlist is opt-in; simulate CODEORACLE_ALLOWED_REPOSITORY_ROOTS being set.
+    monkeypatch.setattr(
+        routes,
+        "settings",
+        SimpleNamespace(enforce_repo_allowlist=True, allowed_repository_roots=(allowed,)),
+    )
 
     response = TestClient(app).get("/api/index", params={"repo_path": str(forbidden)})
 
     assert response.status_code == 400
     assert "outside configured allowed roots" in response.json()["detail"]
+
+
+def test_api_allows_arbitrary_repository_paths_when_allowlist_not_configured(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        routes,
+        "settings",
+        SimpleNamespace(enforce_repo_allowlist=False, allowed_repository_roots=()),
+    )
+    # A non-repo directory is accepted by the path check (indexing then finds nothing).
+    response = TestClient(app).get("/api/index", params={"repo_path": str(tmp_path)})
+    assert response.status_code == 200
 
 
 def test_cors_does_not_allow_arbitrary_origins() -> None:

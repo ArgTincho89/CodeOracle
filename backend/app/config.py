@@ -22,6 +22,9 @@ class Settings:
         "http://127.0.0.1:5174",
     )
     allowed_repository_roots: tuple[Path, ...] = (project_root, data_dir / "repos")
+    # The repo-path allowlist is opt-in: it is only enforced when
+    # CODEORACLE_ALLOWED_REPOSITORY_ROOTS is set. Local-first default = any path.
+    enforce_repo_allowlist: bool = False
 
     # QA Oracle feature flags (togglable via env without a redeploy). When a flag
     # is off the corresponding endpoints return 404.
@@ -40,6 +43,7 @@ class Settings:
             defaults,
             cors_origins=origins or defaults.cors_origins,
             allowed_repository_roots=roots or defaults.allowed_repository_roots,
+            enforce_repo_allowlist=bool(roots),
             feature_qa_oracle_impact_analysis=_flag("FEATURE_QA_ORACLE_IMPACT_ANALYSIS", defaults.feature_qa_oracle_impact_analysis),
             feature_qa_oracle_contract_analysis=_flag("FEATURE_QA_ORACLE_CONTRACT_ANALYSIS", defaults.feature_qa_oracle_contract_analysis),
             feature_qa_oracle_test_recommendations=_flag("FEATURE_QA_ORACLE_TEST_RECOMMENDATIONS", defaults.feature_qa_oracle_test_recommendations),

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
+import pytest
+
+import app.config as config_module
 from app.services.project_registry import ProjectRegistry
 
 
@@ -68,6 +72,33 @@ def test_legacy_registry_entries_are_enriched_without_data_loss(tmp_path: Path, 
     assert projects[0]["name"] == "Legacy"
     assert projects[0]["state"]["historical_commits"] == 3
     assert projects[0]["project_id"] == saved["project_id"]
+
+
+import app.services.project_registry as registry_module
+
+
+def test_arbitrary_repo_path_is_allowed_by_default(tmp_path: Path, git_repository: Path) -> None:
+    # No CODEORACLE_ALLOWED_REPOSITORY_ROOTS set -> allowlist not enforced.
+    assert config_module.settings.enforce_repo_allowlist is False
+    registry = ProjectRegistry(tmp_path / "registry-data")
+    project = registry.register_project("Anywhere", str(git_repository))
+    assert project["project_id"]
+
+
+def test_allowlist_is_enforced_when_opted_in(git_repository: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        registry_module,
+        "settings",
+        dataclasses.replace(
+            registry_module.settings,
+            enforce_repo_allowlist=True,
+            allowed_repository_roots=(git_repository.parent / "somewhere-else",),
+        ),
+    )
+    # data_dir == settings.data_dir here, so the tests-only escape hatch is off.
+    registry = ProjectRegistry(registry_module.settings.data_dir)
+    with pytest.raises(ValueError, match="outside configured allowed roots"):
+        registry.register_project("Blocked", str(git_repository))
 
 
 def _commit(repository: Path, message: str) -> None:

@@ -78,3 +78,19 @@ tables are safe to drop-and-recreate.
 
 **Rationale.** Simple, per-phase kill switch with no redeploy (restart only).
 Rollback for a misbehaving phase is "set the flag, restart".
+
+## ADR-8 — Repository-path allowlist is opt-in
+
+**Context.** Registration originally rejected any repo path outside a small
+built-in allowlist (the CodeOracle checkout + `data/repos`). For a local
+single-user tool that means moving your repos somewhere artificial.
+
+**Decision.** The allowlist is enforced only when
+`CODEORACLE_ALLOWED_REPOSITORY_ROOTS` is set. Unset (the default) accepts any
+existing Git repo path. The "is it a git repo / does it exist" checks always run.
+
+**Rationale.** CodeOracle is local-first, no telemetry, runs on the user's
+machine against the user's repos — the allowlist adds friction with no benefit
+there. Anyone running it as a shared service can still lock it down with the env
+var.
+
