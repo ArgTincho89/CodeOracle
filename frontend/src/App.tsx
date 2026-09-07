@@ -103,21 +103,31 @@ const getRiskColor = (risk: number) => {
 
 const normalizePath = (value: string) => value.trim().replace(/\\/g, '/').toLowerCase();
 
+// Three meaningful buckets for impact review:
+//   modificado (amarillo) — el código de ese archivo cambió
+//   impactado  (rojo)     — el archivo no cambió pero depende de uno que sí
+//   sin cambios (gris)    — ni cambiado ni impactado
 const statusColors: Record<GraphStatus, string> = {
-  changed: '#fbbf24',
-  added: '#34d399',
-  removed: '#fb7185',
-  impacted: '#a78bfa',
+  changed: '#facc15',
+  added: '#facc15',
+  removed: '#94a3b8',
+  impacted: '#ef4444',
   unchanged: '#64748b',
 };
 
 const statusLabels: Record<GraphStatus, string> = {
-  changed: 'Changed',
-  added: 'Added',
-  removed: 'Removed',
-  impacted: 'Impacted',
-  unchanged: 'Unchanged',
+  changed: 'Modificado',
+  added: 'Modificado (nuevo)',
+  removed: 'Eliminado',
+  impacted: 'Impactado',
+  unchanged: 'Sin cambios',
 };
+
+const legendItems: { key: GraphStatus; label: string }[] = [
+  { key: 'unchanged', label: 'Sin cambios' },
+  { key: 'changed', label: 'Modificado' },
+  { key: 'impacted', label: 'Impactado (depende de un cambio)' },
+];
 
 const edgeKey = (source: string, target: string, type: string) => `${source}::${target}::${type}`;
 
@@ -156,9 +166,7 @@ export default function App() {
   const comparisonRequestId = useRef(0);
   const graphRef = useRef<ForceGraphMethods<GraphNode, GraphLink>>();
   const graphWrapRef = useRef<HTMLDivElement | null>(null);
-  const spinRef = useRef<number | null>(null);
   const [graphSize, setGraphSize] = useState({ width: 0, height: 0 });
-  const [spinning, setSpinning] = useState(false);
 
   useEffect(() => {
     const element = graphWrapRef.current;
@@ -170,10 +178,6 @@ export default function App() {
     observer.observe(element);
     return () => observer.disconnect();
   }, [nodes.length, loading]);
-
-  useEffect(() => () => {
-    if (spinRef.current !== null) window.clearInterval(spinRef.current);
-  }, []);
 
   const fitGraph = () => graphRef.current?.zoomToFit(500, 60);
 
@@ -214,17 +218,6 @@ export default function App() {
   const resetCamera = () => {
     graphRef.current?.cameraPosition({ x: 0, y: 0, z: 320 }, { x: 0, y: 0, z: 0 }, 500);
     window.setTimeout(fitGraph, 520);
-  };
-
-  const toggleSpin = () => {
-    if (spinRef.current !== null) {
-      window.clearInterval(spinRef.current);
-      spinRef.current = null;
-      setSpinning(false);
-      return;
-    }
-    spinRef.current = window.setInterval(() => orbitCamera(4, 0), 60);
-    setSpinning(true);
   };
 
   const refreshProjects = async () => {
@@ -820,9 +813,9 @@ const saveProject = async () => {
             <h2>Mapa de arquitectura y dependencias</h2>
             <p className="panel-subtitle">Visualización multidimensional del código con riesgo por commit / MR</p>
           </div>
-           <div className="risk-legend" aria-label="Temporal graph legend">
-             {(Object.keys(statusLabels) as GraphStatus[]).map((status) => (
-               <span key={status}><i className="dot" style={{ backgroundColor: statusColors[status] }} />{statusLabels[status]}</span>
+           <div className="risk-legend" aria-label="Leyenda del gráfico">
+             {legendItems.map((item) => (
+               <span key={item.key}><i className="dot" style={{ backgroundColor: statusColors[item.key] }} />{item.label}</span>
              ))}
           </div>
         </div>
@@ -911,7 +904,7 @@ const saveProject = async () => {
                       height={graphSize.height || undefined}
                       onEngineStop={fitGraph}
                       backgroundColor="#0c1220"
-                      nodeLabel={(node) => `${node.label}\nStatus: ${statusLabels[node.status]}\nRisk: ${node.risk}%`}
+                      nodeLabel={(node) => `${node.label}\n${statusLabels[node.status]}`}
                       linkLabel={(link) => {
                         const src = typeof link.source === 'object' ? (link.source as GraphNode).id : String(link.source);
                         const tgt = typeof link.target === 'object' ? (link.target as GraphNode).id : String(link.target);
@@ -948,14 +941,6 @@ const saveProject = async () => {
                   <button type="button" title="Alejar" onClick={() => zoomCamera(1.25)}>－</button>
                   <button type="button" title="Ajustar a la vista" onClick={fitGraph}>⤢ Ajustar</button>
                   <button type="button" title="Restablecer cámara" onClick={resetCamera}>⟳ Reset</button>
-                  <button
-                    type="button"
-                    className={spinning ? 'active' : ''}
-                    title="Rotación automática 360°"
-                    onClick={toggleSpin}
-                  >
-                    {spinning ? '■ Detener' : '⟲ Girar 360°'}
-                  </button>
                 </div>
               ) : null}
             </div>
@@ -1078,7 +1063,12 @@ const saveProject = async () => {
         </div>
         <ul className="dep-list">
           {externalDeps.length === 0 ? (
-            <li>No se detectan dependencias externas</li>
+            <li className="empty-projects">
+              Sin dependencias externas detectadas en <code>.py/.js/.ts/.tsx/.java</code>.
+              El detector busca librerías conocidas (requests, httpx, axios, react, vite,
+              fastapi, django, pandas, sqlalchemy, stripe, boto3, openai…) y llamadas HTTP.
+              Si el repo no usa ninguna, es esperable que esté vacío.
+            </li>
           ) : (
             externalDeps.map((dep, index) => (
               <li key={`${dep.name}-${dep.file}-${index}`}>

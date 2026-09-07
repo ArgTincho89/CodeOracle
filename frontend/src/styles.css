@@ -410,6 +410,10 @@ button:disabled {
   border-radius: 16px;
   background: rgba(2, 6, 23, 0.45);
   padding: 16px;
+  min-width: 0;
+  max-height: 640px;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .inspector-panel h3 {
@@ -459,6 +463,13 @@ button:disabled {
   gap: 12px;
   margin: 0;
   color: #dfe7f8;
+  min-width: 0;
+}
+
+.inspector-info p strong {
+  text-align: right;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .label {
@@ -468,6 +479,9 @@ button:disabled {
 .inspector-list {
   display: grid;
   gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .inspector-item {
@@ -476,7 +490,8 @@ button:disabled {
   background: rgba(30, 41, 59, 0.9);
   color: #dfe7f8;
   font-size: 0.85rem;
-  word-break: break-word;
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 .file-item {
@@ -507,10 +522,17 @@ button:disabled {
   padding: 10px 12px;
   border-radius: 10px;
   background: rgba(30, 41, 59, 0.9);
+  overflow-wrap: anywhere;
+}
+
+.dep-list li.empty-projects {
+  background: none;
+  padding: 0;
 }
 
 .dep-list small {
   color: #a5b4cf;
+  overflow-wrap: anywhere;
 }
 
 .cold-start-badge {
