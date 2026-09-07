@@ -28,14 +28,30 @@ export function QaOracleDashboard({ defaultProjectId = '' }: { defaultProjectId?
     <div className="qa-dashboard">
       <header className="qa-header">
         <h1>QA Oracle</h1>
+        <p className="qa-help">
+          <strong>Project ID</strong>: el identificador del proyecto que registraste (viene
+          pre-cargado con el proyecto seleccionado en el dashboard; también aparece en
+          <code> GET /api/projects</code>). <strong>Branch</strong>: una rama existente en ese
+          repo. <strong>Baseline</strong>: la rama contra la que comparar (normalmente
+          <code> main</code>). Antes de usar esto conviene haber analizado al menos un commit
+          del repo para que exista el grafo de dependencias.
+        </p>
         <div className="qa-inputs">
           <label>
             Project ID
-            <input value={projectId} onChange={(e) => setProjectId(e.target.value)} />
+            <input
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              placeholder="uuid del proyecto registrado"
+            />
           </label>
           <label>
             Branch
-            <input value={branch} onChange={(e) => setBranch(e.target.value)} />
+            <input
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              placeholder="feature/mi-rama"
+            />
           </label>
           <label>
             Baseline

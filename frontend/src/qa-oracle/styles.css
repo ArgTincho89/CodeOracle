@@ -24,6 +24,20 @@
   font-size: 1.4rem;
 }
 
+.qa-help {
+  margin: 0 0 0.75rem;
+  max-width: 70ch;
+  color: var(--qa-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.qa-help code {
+  background: var(--qa-bg-alt);
+  padding: 0 0.2rem;
+  border-radius: 3px;
+}
+
 .qa-inputs,
 .qa-toolbar,
 .qa-actions,

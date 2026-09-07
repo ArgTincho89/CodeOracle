@@ -507,6 +507,13 @@ button:disabled {
   color: #a5b4cf;
 }
 
+.graph-empty {
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+  padding: 24px;
+}
+
 .dep-list {
   list-style: none;
   padding: 0;

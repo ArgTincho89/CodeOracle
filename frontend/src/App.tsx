@@ -167,6 +167,7 @@ export default function App() {
   const graphRef = useRef<ForceGraphMethods<GraphNode, GraphLink>>();
   const graphWrapRef = useRef<HTMLDivElement | null>(null);
   const [graphSize, setGraphSize] = useState({ width: 0, height: 0 });
+  const [buildingSnapshot, setBuildingSnapshot] = useState(false);
 
   useEffect(() => {
     const element = graphWrapRef.current;
@@ -323,6 +324,23 @@ const saveProject = async () => {
       setScannerRuns(scanners.status === 'fulfilled' ? scanners.value.runs : []);
     } finally {
       if (id === requestId.current) setLoading(false);
+    }
+  };
+
+  const analyzeSelectedCommit = async () => {
+    if (!selectedProject || !selectedCommit) return;
+    setBuildingSnapshot(true);
+    setPipelineError(null);
+    try {
+      await runGraphSnapshot(selectedProject, selectedCommit, {});
+      await runAnalysis(selectedProject, selectedCommit, undefined, {}).catch(() => undefined);
+      await loadCommit(selectedProject, selectedCommit);
+    } catch (error) {
+      setPipelineError(
+        `No se pudo analizar el commit: ${error instanceof Error ? error.message : 'error'}`,
+      );
+    } finally {
+      setBuildingSnapshot(false);
     }
   };
 
@@ -894,7 +912,25 @@ const saveProject = async () => {
           <div className="graph-layout">
             <div className="force-graph-wrap" ref={graphWrapRef}>
               {nodes.length === 0 ? (
-                <div className="loading-box">No hay datos de grafo para este repositorio.</div>
+                <div className="loading-box graph-empty">
+                  {!selectedCommit ? (
+                    <p>Elegí un commit en el selector de arriba.</p>
+                  ) : commitDetail && !commitDetail.graph.available ? (
+                    <>
+                      <p>Este commit todavía no tiene un snapshot de grafo.</p>
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        disabled={buildingSnapshot}
+                        onClick={() => void analyzeSelectedCommit()}
+                      >
+                        {buildingSnapshot ? 'Analizando…' : 'Analizar este commit'}
+                      </button>
+                    </>
+                  ) : (
+                    <p>No hay datos de grafo para este commit.</p>
+                  )}
+                </div>
                ) : (
                  <Suspense fallback={<div className="loading-box" role="status" aria-live="polite">Loading 3D graph...</div>}>
                     <ForceGraph3D<GraphNode, GraphLink>
