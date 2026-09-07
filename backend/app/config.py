@@ -16,8 +16,10 @@ class Settings:
     cors_origins: tuple[str, ...] = (
         "http://localhost",
         "http://localhost:5173",
+        "http://localhost:5174",
         "http://127.0.0.1",
         "http://127.0.0.1:5173",
+        "http://127.0.0.1:5174",
     )
     allowed_repository_roots: tuple[Path, ...] = (project_root, data_dir / "repos")
 

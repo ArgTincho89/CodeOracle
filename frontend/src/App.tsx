@@ -171,6 +171,7 @@ export default function App() {
 const saveProject = async () => {
     const pathToSave = repoPath.trim() || DEFAULT_REPO;
     if (!pathToSave) return;
+    setPipelineError(null);
     try {
       const nameToSave = projectName.trim() || 'My project';
       const response = await fetch('http://localhost:8000/api/projects', {
@@ -178,11 +179,25 @@ const saveProject = async () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: nameToSave, repo_path: pathToSave }),
       });
+      if (!response.ok) {
+        let detail = `HTTP ${response.status}`;
+        try {
+          detail = (await response.json()).detail ?? detail;
+        } catch {
+          /* keep the status */
+        }
+        setPipelineError(`No se pudo guardar el proyecto: ${detail}`);
+        return;
+      }
       const saved = await response.json();
       setSelectedProject(saved.project?.project_id || selectedProject);
       await refreshProjects();
     } catch (error) {
-      console.error('Failed to save project', error);
+      setPipelineError(
+        `No se pudo guardar el proyecto: ${
+          error instanceof Error ? error.message : 'error de red / CORS'
+        }`,
+      );
     }
   };
 
