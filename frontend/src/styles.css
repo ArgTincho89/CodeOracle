@@ -348,11 +348,61 @@ button:disabled {
 }
 
 .force-graph-wrap {
+  position: relative;
   min-height: 620px;
   border: 1px solid rgba(148, 163, 184, 0.2);
   border-radius: 16px;
   overflow: hidden;
   background: rgba(2, 6, 23, 0.8);
+}
+
+.graph-controls {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  backdrop-filter: blur(4px);
+  z-index: 5;
+}
+
+.graph-controls button {
+  min-width: 34px;
+  padding: 5px 9px;
+  font: inherit;
+  color: #dbe4f7;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.graph-controls button:hover {
+  background: rgba(51, 65, 85, 0.95);
+}
+
+.graph-controls button:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
+
+.graph-controls button.active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+
+.graph-controls-sep {
+  width: 1px;
+  align-self: stretch;
+  background: rgba(148, 163, 184, 0.3);
+  margin: 0 3px;
 }
 
 .inspector-panel {

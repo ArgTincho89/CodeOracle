@@ -155,6 +155,77 @@ export default function App() {
   const pipelineController = useRef<AbortController | null>(null);
   const comparisonRequestId = useRef(0);
   const graphRef = useRef<ForceGraphMethods<GraphNode, GraphLink>>();
+  const graphWrapRef = useRef<HTMLDivElement | null>(null);
+  const spinRef = useRef<number | null>(null);
+  const [graphSize, setGraphSize] = useState({ width: 0, height: 0 });
+  const [spinning, setSpinning] = useState(false);
+
+  useEffect(() => {
+    const element = graphWrapRef.current;
+    if (!element) return;
+    const measure = () =>
+      setGraphSize({ width: element.clientWidth, height: element.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [nodes.length, loading]);
+
+  useEffect(() => () => {
+    if (spinRef.current !== null) window.clearInterval(spinRef.current);
+  }, []);
+
+  const fitGraph = () => graphRef.current?.zoomToFit(500, 60);
+
+  const readCamera = (): { x: number; y: number; z: number } => {
+    const graph = graphRef.current;
+    const getter = graph?.cameraPosition as unknown as
+      | (() => { x: number; y: number; z: number })
+      | undefined;
+    return getter ? getter() : { x: 0, y: 0, z: 320 };
+  };
+
+  const orbitCamera = (deltaAzimuthDeg: number, deltaPolarDeg: number) => {
+    const graph = graphRef.current;
+    if (!graph) return;
+    const { x, y, z } = readCamera();
+    const radius = Math.max(Math.hypot(x, y, z), 1);
+    let azimuth = Math.atan2(x, z) + (deltaAzimuthDeg * Math.PI) / 180;
+    let polar = Math.acos(Math.min(1, Math.max(-1, y / radius))) + (deltaPolarDeg * Math.PI) / 180;
+    polar = Math.min(Math.PI - 0.05, Math.max(0.05, polar));
+    graph.cameraPosition(
+      {
+        x: radius * Math.sin(polar) * Math.sin(azimuth),
+        y: radius * Math.cos(polar),
+        z: radius * Math.sin(polar) * Math.cos(azimuth),
+      },
+      { x: 0, y: 0, z: 0 },
+      300,
+    );
+  };
+
+  const zoomCamera = (factor: number) => {
+    const graph = graphRef.current;
+    if (!graph) return;
+    const { x, y, z } = readCamera();
+    graph.cameraPosition({ x: x * factor, y: y * factor, z: z * factor }, { x: 0, y: 0, z: 0 }, 300);
+  };
+
+  const resetCamera = () => {
+    graphRef.current?.cameraPosition({ x: 0, y: 0, z: 320 }, { x: 0, y: 0, z: 0 }, 500);
+    window.setTimeout(fitGraph, 520);
+  };
+
+  const toggleSpin = () => {
+    if (spinRef.current !== null) {
+      window.clearInterval(spinRef.current);
+      spinRef.current = null;
+      setSpinning(false);
+      return;
+    }
+    spinRef.current = window.setInterval(() => orbitCamera(4, 0), 60);
+    setSpinning(true);
+  };
 
   const refreshProjects = async () => {
     try {
@@ -785,9 +856,19 @@ const saveProject = async () => {
         </div>
         <div className="changed-files-row">
           <strong>Changed files</strong>
-          {commitDetail?.commit.files_changed.length ? commitDetail.commit.files_changed.map((file) => (
-            <span key={`${file.status}-${file.path}`} className="tag">{file.status ?? 'M'} {file.path}</span>
-          )) : <span className="empty-projects">Unavailable</span>}
+          {commitDetail?.commit.files_changed.length ? (
+            commitDetail.commit.files_changed.map((file) => (
+              <span key={`${file.status}-${file.path}`} className="tag">{file.status ?? 'M'} {file.path}</span>
+            ))
+          ) : (
+            <span className="empty-projects">
+              {!selectedCommit
+                ? 'Selecciona un commit en el historial para ver sus archivos modificados.'
+                : commitDetail
+                  ? 'Este commit no registra archivos modificados.'
+                  : 'Cargando detalle del commit…'}
+            </span>
+          )}
         </div>
 
         <div className="graph-filter-row">
@@ -818,7 +899,7 @@ const saveProject = async () => {
            <div className="loading-box">Loading temporal graph...</div>
         ) : (
           <div className="graph-layout">
-            <div className="force-graph-wrap">
+            <div className="force-graph-wrap" ref={graphWrapRef}>
               {nodes.length === 0 ? (
                 <div className="loading-box">No hay datos de grafo para este repositorio.</div>
                ) : (
@@ -826,6 +907,9 @@ const saveProject = async () => {
                     <ForceGraph3D<GraphNode, GraphLink>
                       ref={graphRef}
                       graphData={graphData}
+                      width={graphSize.width || undefined}
+                      height={graphSize.height || undefined}
+                      onEngineStop={fitGraph}
                       backgroundColor="#0c1220"
                       nodeLabel={(node) => `${node.label}\nStatus: ${statusLabels[node.status]}\nRisk: ${node.risk}%`}
                       linkLabel={(link) => {
@@ -853,6 +937,27 @@ const saveProject = async () => {
                    />
                  </Suspense>
                )}
+              {nodes.length > 0 ? (
+                <div className="graph-controls" role="group" aria-label="Navegación del gráfico">
+                  <button type="button" title="Girar a la izquierda" onClick={() => orbitCamera(-15, 0)}>◀</button>
+                  <button type="button" title="Girar a la derecha" onClick={() => orbitCamera(15, 0)}>▶</button>
+                  <button type="button" title="Inclinar hacia arriba" onClick={() => orbitCamera(0, -15)}>▲</button>
+                  <button type="button" title="Inclinar hacia abajo" onClick={() => orbitCamera(0, 15)}>▼</button>
+                  <span className="graph-controls-sep" aria-hidden="true" />
+                  <button type="button" title="Acercar" onClick={() => zoomCamera(0.8)}>＋</button>
+                  <button type="button" title="Alejar" onClick={() => zoomCamera(1.25)}>－</button>
+                  <button type="button" title="Ajustar a la vista" onClick={fitGraph}>⤢ Ajustar</button>
+                  <button type="button" title="Restablecer cámara" onClick={resetCamera}>⟳ Reset</button>
+                  <button
+                    type="button"
+                    className={spinning ? 'active' : ''}
+                    title="Rotación automática 360°"
+                    onClick={toggleSpin}
+                  >
+                    {spinning ? '■ Detener' : '⟲ Girar 360°'}
+                  </button>
+                </div>
+              ) : null}
             </div>
 
             <aside className="inspector-panel">
@@ -918,18 +1023,42 @@ const saveProject = async () => {
         <div className="panel-header">
           <div>
             <h2>Compare commits</h2>
-            <p className="panel-subtitle">Uses persisted graph snapshots from this project.</p>
+            <p className="panel-subtitle">
+              Compara snapshots de grafo persistidos de este proyecto. Para comparar una rama
+              contra <code>main</code> usá la pestaña <strong>QA Oracle → Environment Comparison</strong>.
+            </p>
           </div>
         </div>
         <div className="comparison-controls">
           <select value={comparisonBase} onChange={(event) => setComparisonBase(event.target.value)} aria-label="Base commit">
             <option value="">Base commit</option>
-            {historyInfo?.history.map((entry) => <option key={entry.sha} value={entry.sha}>{entry.summary} ({entry.sha.slice(0, 7)})</option>)}
+            {historyInfo?.history.map((entry, index) => (
+              <option key={entry.sha} value={entry.sha}>
+                {index === 0 ? '★ ' : ''}{entry.summary} ({entry.sha.slice(0, 7)}){index === 0 ? ' — más reciente' : ''}
+              </option>
+            ))}
           </select>
           <select value={comparisonTarget} onChange={(event) => setComparisonTarget(event.target.value)} aria-label="Target commit">
             <option value="">Target commit</option>
-            {historyInfo?.history.map((entry) => <option key={entry.sha} value={entry.sha}>{entry.summary} ({entry.sha.slice(0, 7)})</option>)}
+            {historyInfo?.history.map((entry, index) => (
+              <option key={entry.sha} value={entry.sha}>
+                {index === 0 ? '★ ' : ''}{entry.summary} ({entry.sha.slice(0, 7)}){index === 0 ? ' — más reciente' : ''}
+              </option>
+            ))}
           </select>
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={(historyInfo?.history.length ?? 0) < 2}
+            onClick={() => {
+              const history = historyInfo?.history ?? [];
+              if (history.length < 2) return;
+              setComparisonBase(history[1].sha);
+              setComparisonTarget(history[0].sha);
+            }}
+          >
+            Anterior ↔ más reciente
+          </button>
           <button className="secondary-button" onClick={runComparison} disabled={comparisonLoading || !comparisonBase || !comparisonTarget}>
             {comparisonLoading ? 'Comparing…' : 'Compare'}
           </button>
@@ -940,7 +1069,7 @@ const saveProject = async () => {
             <span>{comparison.files.added.length} added, {comparison.files.removed.length} removed, {comparison.files.changed.length} changed files</span>
             {comparison.truncated ? <span>Result truncated.</span> : null}
           </div>
-        ) : <p className="empty-projects">Select two commits with complete graph snapshots.</p>}
+        ) : <p className="empty-projects">Elegí dos commits con snapshots de grafo completos (analizá cada commit primero).</p>}
       </section>
 
       <section className="graph-panel secondary-panel">
